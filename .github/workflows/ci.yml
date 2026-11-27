@@ -58,3 +58,18 @@ jobs:
         with:
           name: screenshots
           path: test-results/screenshots
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image (the same Dockerfile Railway uses)
+        run: docker build -t chapter-view .
+      - name: Start it and check /health and the MCP endpoint
+        run: |
+          docker run -d --name cv -p 3001:3001 -e CHAPTER_VIEW_MCP_PATH=/mcp-ci -e RAILWAY_RUN_UID=0 chapter-view
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:3001/health && break; sleep 1; done
+          curl -sf -X POST http://127.0.0.1:3001/mcp-ci \
+            -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' | grep -q chapter-view
+          docker logs cv

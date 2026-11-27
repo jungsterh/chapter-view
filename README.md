@@ -86,12 +86,24 @@ ChatGPT connects to MCP servers over HTTPS, so the server must have a public URL
 
 ### Claude on your phone (and claude.ai)
 
-The mobile apps cannot start a local program. They use **custom connectors**, which Claude reaches from Anthropic's cloud, so the server must have a public HTTPS URL.
+The mobile apps cannot start a local program. They use **custom connectors**, which Claude reaches from Anthropic's cloud, so the server must have a public HTTPS URL. The [Dockerfile](Dockerfile) runs it on any container host.
 
-1. Host the server. The [Dockerfile](Dockerfile) runs it on any container host (Fly.io, Render, Railway, a VPS). Keep `/data` on a persistent volume, and set `CHAPTER_VIEW_MCP_PATH` to a long random path.
-2. On claude.ai (web), open **Settings → Connectors → Add custom connector** and enter `https://<your-host>/<secret-path>`. The connector then shows in the mobile apps too.
+#### Railway
 
-The same warning as for ChatGPT applies: there is no login yet.
+All steps work from a phone browser.
+
+1. On railway.com, choose **New Project → Deploy from GitHub repo** and pick this repository. Railway finds the `Dockerfile` by itself.
+2. Open the service, then **Variables**, and add:
+   - `CHAPTER_VIEW_MCP_PATH` = `/mcp-` followed by a long random string (this is your secret)
+   - `RAILWAY_RUN_UID` = `0` (Railway mounts volumes as root)
+3. Add a **volume** to the service with mount path `/data`. Without it, your data is lost when the service restarts.
+4. In **Settings → Networking**, choose **Generate Domain**. If Railway asks for a port, use the one in the deploy log line `ready on http://0.0.0.0:<port>/…`.
+5. Optional: in **Settings → Deploy**, set the healthcheck path to `/health`.
+6. On claude.ai (web), open **Settings → Connectors → Add custom connector**, and enter `https://<your-domain>/mcp-<your-secret>`. The connector then shows in the mobile apps too.
+
+There is no `railway.json` on purpose: Railway no longer lets new services use config files.
+
+The same warning as for ChatGPT applies: there is no login yet, so keep the path secret.
 
 ### Try the UI without a server
 
