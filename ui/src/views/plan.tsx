@@ -174,21 +174,23 @@ function ChapterItem({ plan, c, n, focus, apps }: { plan: PlanDetailView["plan"]
               </Badge>
             )}
           </div>
-          <Select value={c.status} onValueChange={(s) => void update({ status: s }, `Chapter marked ${statusLabel[s]}`)}>
-            <SelectTrigger size="sm" className="w-[8.5rem]" aria-label={`Status of chapter ${n}`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {STATUSES.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {statusLabel[s]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <StatusSelect className="hidden sm:flex" n={n} value={c.status} onChange={(st) => void update({ status: st }, `Chapter marked ${statusLabel[st]}`)} />
         </div>
         <CollapsibleContent>
           <div className="flex flex-col gap-4 border-t px-3 pt-3 pb-4 sm:pl-[3.25rem]">
+            <div className="flex flex-wrap items-center gap-2 sm:hidden">
+              <StatusSelect n={n} value={c.status} onChange={(st) => void update({ status: st }, `Chapter marked ${statusLabel[st]}`)} />
+              {c.ticketCount > 0 && (
+                <Badge variant="outline" className="tabular-nums">
+                  <TicketIcon aria-hidden="true" /> {c.ticketsDone}/{c.ticketCount}
+                </Badge>
+              )}
+              {c.minutes > 0 && (
+                <Badge variant="outline" className="tabular-nums">
+                  <ClockIcon aria-hidden="true" /> {minutes(c.minutes)}
+                </Badge>
+              )}
+            </div>
             {c.summary && <p className="text-muted-foreground max-w-prose text-sm text-pretty">{c.summary}</p>}
 
             {c.sections.length > 0 && (
@@ -323,6 +325,23 @@ function ChapterItem({ plan, c, n, focus, apps }: { plan: PlanDetailView["plan"]
         </CollapsibleContent>
       </Collapsible>
     </li>
+  )
+}
+
+function StatusSelect({ n, value, onChange, className }: { n: number; value: ChapterStatus; onChange: (s: ChapterStatus) => void; className?: string }) {
+  return (
+    <Select value={value} onValueChange={(s) => onChange(s as ChapterStatus)}>
+      <SelectTrigger size="sm" className={cn("w-[8.5rem]", className)} aria-label={`Status of chapter ${n}`}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {STATUSES.map((s) => (
+          <SelectItem key={s} value={s}>
+            {statusLabel[s]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 

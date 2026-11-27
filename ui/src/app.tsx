@@ -183,6 +183,9 @@ export function Root() {
   const fullscreen = host?.displayMode === "fullscreen"
   const canFullscreen = host?.availableDisplayModes?.includes("fullscreen")
   const active = view?.view === "app" ? "library" : view?.view
+  // Full screen on phones: keep content out of notches and home bars.
+  const inset = host?.safeAreaInsets
+  const safeStyle = inset ? { paddingTop: inset.top, paddingRight: inset.right, paddingBottom: inset.bottom, paddingLeft: inset.left } : undefined
 
   const goPlan = async () => {
     if (lastPlan.current) return navigate({ view: "plan", plan: lastPlan.current })
@@ -205,7 +208,7 @@ export function Root() {
   return (
     <BridgeContext.Provider value={bridge}>
       <TooltipProvider delayDuration={300}>
-        <div className={cn("flex flex-col", fullscreen && "min-h-screen")}>
+        <div className={cn("flex flex-col", fullscreen && "min-h-screen")} style={safeStyle}>
           <header className="bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky top-0 z-20 flex items-center gap-2 border-b px-3 py-2 backdrop-blur">
             <div className="flex items-center gap-2 pr-1 font-semibold tracking-tight" translate="no">
               <span aria-hidden="true" className="bg-primary text-primary-foreground grid size-6 place-items-center rounded-md text-[11px] font-bold">

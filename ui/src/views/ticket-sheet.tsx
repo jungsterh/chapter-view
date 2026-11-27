@@ -105,7 +105,13 @@ export function TicketSheet({ open, onOpenChange, ticket, board }: { open: boole
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full gap-0 overflow-y-auto overscroll-contain sm:max-w-md">
+      <SheetContent
+        className="w-full gap-0 overflow-y-auto overscroll-contain sm:max-w-md"
+        onOpenAutoFocus={(e) => {
+          // No keyboard pop-up on phones (autofocus only with a fine pointer).
+          if (matchMedia("(pointer: coarse)").matches) e.preventDefault()
+        }}
+      >
         <SheetHeader className="border-b">
           <div className="flex items-center gap-2">
             {ticket && <KeyBadge>{ticket.key}</KeyBadge>}

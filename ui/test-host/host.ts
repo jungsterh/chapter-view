@@ -35,6 +35,7 @@ const toolArgs = JSON.parse(q.get("args") ?? "{}") as Record<string, unknown>
 const theme = (q.get("theme") ?? "light") as "light" | "dark"
 const width = Number(q.get("width") ?? 860)
 const strictCsp = q.get("csp") === "1"
+const mobile = q.get("mobile") === "1"
 
 document.body.classList.toggle("dark", theme === "dark")
 
@@ -116,7 +117,8 @@ async function main() {
         theme,
         displayMode: "inline",
         availableDisplayModes: ["inline", "fullscreen"],
-        platform: "desktop",
+        platform: mobile ? "mobile" : "desktop",
+        deviceCapabilities: { touch: mobile, hover: !mobile },
         locale: "en-US",
         containerDimensions: { maxHeight: 4000, width },
         styles: { variables: (theme === "dark" ? darkVars : lightVars) as unknown as NonNullable<NonNullable<Parameters<typeof bridge.setHostContext>[0]["styles"]>["variables"]> },

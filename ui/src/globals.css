@@ -152,3 +152,21 @@
 .prose-cv blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted-foreground); }
 .prose-cv table { border-collapse: collapse; } .prose-cv td, .prose-cv th { border: 1px solid var(--border); padding: 0.25rem 0.5rem; }
 .prose-cv hr { border-color: var(--border); margin: 1em 0; }
+
+/* Touch screens: larger tap targets (about 40-44px). */
+@media (pointer: coarse) {
+  [data-slot="button"], [data-slot="select-trigger"], [data-slot="toggle"], [data-slot="toggle-group-item"] {
+    min-height: 2.5rem;
+  }
+  [data-slot="button"][class*="size-7"], [data-slot="button"][class*="size-8"] {
+    min-width: 2.5rem;
+  }
+  [data-slot="select-item"], [data-slot="dropdown-menu-item"] {
+    min-height: 2.75rem;
+  }
+  nav[aria-label="Views"] button {
+    min-height: 2.25rem;
+    min-width: 2.5rem;
+    justify-content: center;
+  }
+}

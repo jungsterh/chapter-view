@@ -6,13 +6,15 @@ An **MCP App** that keeps your study plans and project plans, their chapter layo
 - **Go back to the original plan.** The plan text you started with is kept unchanged, next to the live chapter layout.
 - **Move work on a board.** Chapter sections can become tickets. Drag a ticket to Done and its section is ticked (and the other way round).
 
-Targets **Claude Desktop** first and **ChatGPT** second. Mobile is not a target yet.
+Targets **Claude Desktop** first and **ChatGPT** second. The UI is responsive and works with touch, so it also runs in the Claude mobile apps (through a hosted server, see below).
 
 | Dashboard | Chapters | Board |
 |---|---|---|
 | ![Dashboard](docs/screenshots/01-dashboard.png) | ![Plan](docs/screenshots/02-plan-chapters.png) | ![Board](docs/screenshots/04-board.png) |
 | **Saved micro app** | **Ticket editor** | **Dark theme** |
 | ![Micro app](docs/screenshots/07-micro-app.png) | ![Ticket](docs/screenshots/05-ticket-editor.png) | ![Dark](docs/screenshots/09-board-dark.png) |
+| **Phone: board** | **Phone: plan** | **Phone: ticket** |
+| ![Phone board](docs/screenshots/13-phone-board.png) | ![Phone plan](docs/screenshots/12-phone-plan.png) | ![Phone ticket](docs/screenshots/14-phone-ticket.png) |
 
 ## How it works
 
@@ -82,6 +84,19 @@ ChatGPT connects to MCP servers over HTTPS, so the server must have a public URL
 
 > **Warning.** HTTP mode has no user login yet. Anyone who knows the full URL can read and change your data. Use a long random `--mcp-path`, and stop the tunnel when you do not use it.
 
+### Claude on your phone (and claude.ai)
+
+The mobile apps cannot start a local program. They use **custom connectors**, which Claude reaches from Anthropic's cloud, so the server must have a public HTTPS URL.
+
+1. Host the server. The [Dockerfile](Dockerfile) runs it on any container host (Fly.io, Render, Railway, a VPS). Keep `/data` on a persistent volume, and set `CHAPTER_VIEW_MCP_PATH` to a long random path.
+2. On claude.ai (web), open **Settings → Connectors → Add custom connector** and enter `https://<your-host>/<secret-path>`. The connector then shows in the mobile apps too.
+
+The same warning as for ChatGPT applies: there is no login yet.
+
+### Try the UI without a server
+
+`npm run build:preview` (in `ui/`) builds `ui/dist-preview/index.html`: one HTML page with the real widget, a small in-browser stand-in for the server, and demo data made by the real server (`scripts/make_preview_seed.py`). Open it on any device. Changes stay in that browser.
+
 ### Other hosts
 
 Any host that supports the MCP Apps extension (VS Code Copilot, Goose, MCPJam, …) works over stdio or HTTP. Browser-based inspectors must be allowed with `--cors <origin>`.
@@ -92,7 +107,7 @@ Any host that supports the MCP Apps extension (VS Code Copilot, Goose, MCPJam, �
 |---|:-:|---|
 | `open_dashboard` | ✓ | All plans with progress, recent micro apps, activity |
 | `show_plan` | ✓ | Chapter layout with section checklists, notes, resources, linked apps, original plan, time log |
-| `show_board` | ✓ | Jira-like board. Drag and drop, or <kbd>Alt</kbd>+arrows on a focused ticket |
+| `show_board` | ✓ | Jira-like board. Drag and drop, <kbd>Alt</kbd>+arrows on a focused ticket, or the Move menu on touch screens |
 | `show_library` | ✓ | Gallery of saved micro apps, with search and filters |
 | `open_micro_app` | ✓ | Run a saved micro app (any version), download it, view source |
 | `create_plan` | ✓ | Save a plan from markdown, an outline, JSON, or a chapter list. Optional tickets per chapter or section |
@@ -133,7 +148,8 @@ npm run build:host               # builds the test host for the browser test
 
 cd ..
 pip install playwright
-python3 tests/e2e/ui_e2e.py      # headless Chrome: renders every view in an MCP Apps host, clicks through, saves screenshots
+python3 tests/e2e/ui_e2e.py      # headless Chrome: every view in an MCP Apps host, desktop and phone (390 px, touch), with screenshots
+python3 tests/e2e/preview_e2e.py # the stand-alone preview page on a phone
 ```
 
 To try UI changes without a Rust rebuild, point the server at the built file: `CHAPTER_VIEW_UI_HTML=ui/dist/index.html`.
@@ -144,6 +160,7 @@ Layout:
 src/            Rust server: model, store, importers, service (domain), views, mcp (tools + resource), main (CLI)
 ui/src/         Widget: app shell, views, shadcn/ui components, micro app renderer
 ui/test-host/   Minimal MCP Apps host (AppBridge) used by the browser test
+ui/preview/     Stand-alone preview page: widget + in-browser stand-in server + demo data
 assets/         Built widget, embedded with include_str!
 tests/          Rust integration tests, and tests/e2e (Python + Playwright)
 ```
@@ -152,7 +169,7 @@ tests/          Rust integration tests, and tests/e2e (Python + Playwright)
 
 - Login for HTTP mode (OAuth), so ChatGPT use does not depend on a secret URL.
 - Sync the data file between machines.
-- Mobile layout.
+- Run the preview engine from the Rust code compiled to WebAssembly, so the preview and the server share one code path.
 
 ## License
 

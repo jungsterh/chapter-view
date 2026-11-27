@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react"
-import { BookOpenIcon, CalendarIcon, KanbanSquareIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowRightLeftIcon, ArrowUpIcon, BookOpenIcon, CalendarIcon, CheckIcon, KanbanSquareIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -7,6 +7,14 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Kbd } from "@/components/ui/kbd"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { KeyBadge, PriorityDot, TypeIcon } from "@/components/cv"
 import { cn } from "@/lib/utils"
 import { useBridge } from "@/bridge"
@@ -112,7 +120,7 @@ export function BoardScreen({ v }: { v: BoardView }) {
     if (target) {
       e.preventDefault()
       void move(t, target.col, target.index).then(() => {
-        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ticket="${t.id}"]`)?.focus())
+        requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-ticket="${t.id}"] > button`)?.focus())
       })
     }
   }
@@ -176,13 +184,33 @@ export function BoardScreen({ v }: { v: BoardView }) {
         {announce}
       </div>
 
-      <div className="-mx-1 overflow-x-auto px-1 pb-2" style={{ overscrollBehaviorX: "contain" }}>
-        <div className="grid auto-cols-[minmax(12rem,1fr)] grid-flow-col items-start gap-3">
+      <nav aria-label="Columns" className="relative -mx-1 flex gap-1.5 overflow-x-auto px-1 sm:hidden">
+        {v.columns.map((col) => (
+          <Button
+            key={col.id}
+            size="sm"
+            variant="outline"
+            className="shrink-0 rounded-full"
+            onClick={() => document.getElementById(`col-${col.id}`)?.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" })}
+          >
+            {col.name}
+            <span className="text-muted-foreground tabular-nums">{lanes.get(col.id)?.length ?? 0}</span>
+          </Button>
+        ))}
+      </nav>
+
+      <div className="relative -mx-1 snap-x snap-mandatory overflow-x-auto scroll-px-1 px-1 pb-2 sm:snap-none" style={{ overscrollBehaviorX: "contain" }}>
+        <div className="grid auto-cols-[86%] grid-flow-col items-start gap-3 sm:auto-cols-[minmax(12rem,1fr)]">
           {v.columns.map((col) => {
             const lane = lanes.get(col.id) ?? []
             const overWip = col.wipLimit !== undefined && lane.length > col.wipLimit
             return (
-              <section key={col.id} aria-label={`${col.name} column, ${lane.length} tickets`} className="bg-muted/60 flex flex-col gap-2 rounded-xl p-2">
+              <section
+                key={col.id}
+                id={`col-${col.id}`}
+                aria-label={`${col.name} column, ${lane.length} tickets`}
+                className="bg-muted/60 flex snap-start flex-col gap-2 rounded-xl p-2"
+              >
                 <header className="flex items-center gap-2 px-1 pt-0.5">
                   <h3 className="text-muted-foreground truncate text-xs font-semibold tracking-wider uppercase">{col.name}</h3>
                   <Badge variant="secondary" className={cn("h-5 min-w-5 px-1.5 tabular-nums", overWip && "text-destructive")}>
@@ -210,6 +238,10 @@ export function BoardScreen({ v }: { v: BoardView }) {
                         dragging={dragId === t.id}
                         onOpen={() => setOpenTicket(t)}
                         onKeyDown={(e) => onTicketKey(e, t)}
+                        columns={v.columns}
+                        position={lane.indexOf(t)}
+                        laneSize={lane.length}
+                        onMove={(c, index) => void move(t, c, index ?? lanes.get(c.id)?.length ?? 0)}
                         onDragStart={(e) => {
                           e.dataTransfer.effectAllowed = "move"
                           e.dataTransfer.setData("text/plain", t.key)
@@ -251,64 +283,105 @@ function TicketCard({
   onKeyDown,
   onDragStart,
   onDragEnd,
+  columns,
+  position,
+  laneSize,
+  onMove,
 }: {
   t: Ticket
   chapter?: string
   dragging: boolean
   onOpen: () => void
   onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => void
-  onDragStart: (e: DragEvent<HTMLButtonElement>) => void
+  onDragStart: (e: DragEvent<HTMLDivElement>) => void
   onDragEnd: () => void
+  columns: BoardColumn[]
+  position: number
+  laneSize: number
+  /** index undefined = end of the column */
+  onMove: (col: BoardColumn, index?: number) => void
 }) {
+  const here = columns.find((c) => c.id === t.status)
   return (
-    <button
-      type="button"
-      draggable
+    <div
       data-ticket={t.id}
-      onClick={onOpen}
-      onKeyDown={onKeyDown}
+      draggable
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      aria-label={`${t.key}: ${t.title}. ${t.type}, ${t.priority} priority. Press Enter to edit.`}
       className={cn(
-        "bg-card hover:border-input focus-visible:ring-ring/50 flex w-full cursor-grab flex-col gap-2 rounded-lg border p-2.5 text-left shadow-xs transition-[border-color,opacity,box-shadow] outline-none select-none focus-visible:ring-[3px] active:cursor-grabbing",
+        "bg-card hover:border-input relative cursor-grab rounded-lg border shadow-xs transition-[border-color,opacity,box-shadow] select-none focus-within:shadow-sm active:cursor-grabbing",
         dragging && "opacity-40",
       )}
     >
-      <span className="line-clamp-3 text-[13px] leading-snug break-words">{t.title}</span>
-      <span className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
-        <TypeIcon type={t.type} />
-        <span translate="no" className="text-foreground/80 font-mono font-semibold">
-          {t.key}
-        </span>
-        <PriorityDot priority={t.priority} />
-        {t.points !== undefined && (
-          <span className="bg-muted rounded-full px-1.5 tabular-nums" title="Story points">
-            {t.points}
+      <button
+        type="button"
+        onClick={onOpen}
+        onKeyDown={onKeyDown}
+        aria-label={`${t.key}: ${t.title}. ${t.type}, ${t.priority} priority. Press Enter to edit.`}
+        className="focus-visible:ring-ring/50 flex w-full flex-col gap-2 rounded-lg p-2.5 pr-10 text-left outline-none focus-visible:ring-[3px]"
+      >
+        <span className="line-clamp-3 text-[13px] leading-snug break-words">{t.title}</span>
+        <span className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]">
+          <TypeIcon type={t.type} />
+          <span translate="no" className="text-foreground/80 font-mono font-semibold">
+            {t.key}
           </span>
-        )}
-        {t.due && (
-          <span className="inline-flex items-center gap-0.5 tabular-nums">
-            <CalendarIcon className="size-3" aria-hidden="true" />
-            {date(t.due)}
-          </span>
-        )}
-      </span>
-      {(chapter || t.labels.length > 0) && (
-        <span className="flex min-w-0 flex-wrap gap-1">
-          {chapter && (
-            <span className="bg-info-soft text-info max-w-full truncate rounded px-1.5 py-px text-[10.5px]" title={`Chapter: ${chapter}`}>
-              {chapter}
+          <PriorityDot priority={t.priority} />
+          {t.points !== undefined && (
+            <span className="bg-muted rounded-full px-1.5 tabular-nums" title="Story points">
+              {t.points}
             </span>
           )}
-          {t.labels.map((l) => (
-            <span key={l} className="bg-muted max-w-full truncate rounded px-1.5 py-px text-[10.5px]">
-              {l}
+          {t.due && (
+            <span className="inline-flex items-center gap-0.5 tabular-nums">
+              <CalendarIcon className="size-3" aria-hidden="true" />
+              {date(t.due)}
             </span>
-          ))}
+          )}
         </span>
-      )}
-    </button>
+        {(chapter || t.labels.length > 0) && (
+          <span className="flex min-w-0 flex-wrap gap-1">
+            {chapter && (
+              <span className="bg-info-soft text-info max-w-full truncate rounded px-1.5 py-px text-[10.5px]" title={`Chapter: ${chapter}`}>
+                {chapter}
+              </span>
+            )}
+            {t.labels.map((l) => (
+              <span key={l} className="bg-muted max-w-full truncate rounded px-1.5 py-px text-[10.5px]">
+                {l}
+              </span>
+            ))}
+          </span>
+        )}
+      </button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" className="text-muted-foreground absolute top-1 right-1 size-8" aria-label={`Move ${t.key}`}>
+            <ArrowRightLeftIcon aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">Move {t.key} to</DropdownMenuLabel>
+          {columns.map((c) => (
+            <DropdownMenuItem key={c.id} disabled={c.id === t.status} onSelect={() => onMove(c)}>
+              {c.id === t.status ? <CheckIcon aria-hidden="true" /> : <span className="size-4" aria-hidden="true" />}
+              {c.name}
+            </DropdownMenuItem>
+          ))}
+          {here && laneSize > 1 && <DropdownMenuSeparator />}
+          {here && position > 0 && (
+            <DropdownMenuItem onSelect={() => onMove(here, position - 1)}>
+              <ArrowUpIcon aria-hidden="true" /> Move Up
+            </DropdownMenuItem>
+          )}
+          {here && position < laneSize - 1 && (
+            <DropdownMenuItem onSelect={() => onMove(here, position + 1)}>
+              <ArrowDownIcon aria-hidden="true" /> Move Down
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   )
 }
 
@@ -341,7 +414,7 @@ function QuickAdd({ plan, col }: { plan: string; col: BoardColumn }) {
       }}
       onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
     >
-      <Input ref={input} name="title" aria-label={`New ticket title in ${col.name}`} autoComplete="off" placeholder="Ticket title…" className="h-8 bg-background text-[13px]" />
+      <Input ref={input} name="title" aria-label={`New ticket title in ${col.name}`} autoComplete="off" placeholder="Ticket title…" className="bg-background h-8" />
       <div className="flex gap-1.5">
         <Button size="sm" type="submit" disabled={saving}>
           {saving ? "Adding…" : "Add"}

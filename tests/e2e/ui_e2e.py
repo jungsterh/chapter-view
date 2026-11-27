@@ -123,6 +123,25 @@ class Mcp:
         return res
 
 
+def seed(m: "Mcp") -> str:
+    """Fill a fresh server with demo data. Returns the quiz micro app id."""
+    m.tool("create_plan", {"source": PLAN_MD, "createTickets": "sections", "tags": ["rust", "backend"]})
+    m.tool("create_plan", {"title": "Portfolio Website", "kind": "project", "key": "WEB", "description": "Personal site with a blog and project pages.",
+                           "chapters": [{"title": "Design", "sections": ["Wireframes", "Color palette"]}, {"title": "Build", "sections": ["Layout", "Blog engine"]}, {"title": "Launch"}],
+                           "createTickets": "chapters"})
+    m.tool("update_chapter", {"plan": "LR", "chapter": "2", "completeSections": ["1"], "appendNote": "Moves transfer ownership; Copy types are copied."})
+    m.tool("update_ticket", {"ticket": "LR-2", "status": "in progress"})
+    m.tool("update_ticket", {"ticket": "LR-5", "status": "review", "priority": "high", "labels": ["exam"]})
+    m.tool("create_tickets", {"plan": "LR", "tickets": [{"title": "Fix lifetime error in exercise 4", "type": "bug", "priority": "highest", "chapter": "2", "due": "2026-12-05"}]})
+    m.tool("log_study_session", {"plan": "LR", "chapter": "1", "minutes": 45})
+    m.tool("log_study_session", {"plan": "LR", "chapter": "2", "minutes": 30, "note": "borrowing"})
+    quiz = m.tool("save_micro_app", {"title": "Borrow Checker Quiz", "content": COUNTER_APP, "plan": "LR", "chapter": "2", "tags": ["quiz"], "description": "Quick self-test on references."})
+    quiz_id = quiz["structuredContent"]["app"]["id"]
+    m.tool("save_micro_app", {"title": "Ownership Diagram", "content": SVG_APP, "plan": "LR", "chapter": "2", "pinned": True})
+    m.tool("save_micro_app", {"title": "Ownership Cheat Sheet", "content": NOTES_MD, "plan": "LR", "chapter": "Ownership"})
+    return quiz_id
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default=str(ROOT / "target" / "debug" / "chapter-view"))
@@ -170,21 +189,7 @@ def main() -> int:
         mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
         m = Mcp(mcp_url)
 
-        # ---------------- seed
-        m.tool("create_plan", {"source": PLAN_MD, "createTickets": "sections", "tags": ["rust", "backend"]})
-        m.tool("create_plan", {"title": "Portfolio Website", "kind": "project", "key": "WEB", "description": "Personal site with a blog and project pages.",
-                               "chapters": [{"title": "Design", "sections": ["Wireframes", "Color palette"]}, {"title": "Build", "sections": ["Layout", "Blog engine"]}, {"title": "Launch"}],
-                               "createTickets": "chapters"})
-        m.tool("update_chapter", {"plan": "LR", "chapter": "2", "completeSections": ["1"], "appendNote": "Moves transfer ownership; Copy types are copied."})
-        m.tool("update_ticket", {"ticket": "LR-2", "status": "in progress"})
-        m.tool("update_ticket", {"ticket": "LR-5", "status": "review", "priority": "high", "labels": ["exam"]})
-        m.tool("create_tickets", {"plan": "LR", "tickets": [{"title": "Fix lifetime error in exercise 4", "type": "bug", "priority": "highest", "chapter": "2", "due": "2026-12-05"}]})
-        m.tool("log_study_session", {"plan": "LR", "chapter": "1", "minutes": 45})
-        m.tool("log_study_session", {"plan": "LR", "chapter": "2", "minutes": 30, "note": "borrowing"})
-        quiz = m.tool("save_micro_app", {"title": "Borrow Checker Quiz", "content": COUNTER_APP, "plan": "LR", "chapter": "2", "tags": ["quiz"], "description": "Quick self-test on references."})
-        quiz_id = quiz["structuredContent"]["app"]["id"]
-        m.tool("save_micro_app", {"title": "Ownership Diagram", "content": SVG_APP, "plan": "LR", "chapter": "2", "pinned": True})
-        m.tool("save_micro_app", {"title": "Ownership Cheat Sheet", "content": NOTES_MD, "plan": "LR", "chapter": "Ownership"})
+        quiz_id = seed(m)
         check("seed data through HTTP", True)
 
         with sync_playwright() as pw:
@@ -194,12 +199,15 @@ def main() -> int:
             browser = pw.chromium.launch(**launch)
             console_errors: list[str] = []
 
-            def open_view(tool, targs=None, theme="light", width=880, csp=True):
-                ctx = browser.new_context(viewport={"width": width + 40, "height": 900}, device_scale_factor=2, color_scheme=theme)
+            def open_view(tool, targs=None, theme="light", width=880, csp=True, mobile=False):
+                if mobile:
+                    ctx = browser.new_context(viewport={"width": width, "height": 844}, device_scale_factor=3, is_mobile=True, has_touch=True, color_scheme=theme)
+                else:
+                    ctx = browser.new_context(viewport={"width": width + 40, "height": 900}, device_scale_factor=2, color_scheme=theme)
                 page = ctx.new_page()
                 page.on("console", lambda msg: msg.type == "error" and console_errors.append(f"[{tool}] {msg.text}"))
                 page.on("pageerror", lambda e: console_errors.append(f"[{tool}] pageerror {e}"))
-                q = urllib.parse.urlencode({"mcp": mcp_url, "tool": tool, "args": json.dumps(targs or {}), "theme": theme, "width": width, "csp": "1" if csp else "0"})
+                q = urllib.parse.urlencode({"mcp": mcp_url, "tool": tool, "args": json.dumps(targs or {}), "theme": theme, "width": width, "csp": "1" if csp else "0", "mobile": "1" if mobile else "0"})
                 page.goto(f"{host_origin}/index.html?{q}")
                 page.wait_for_function("window.__host && (window.__host.ready || window.__host.error)", timeout=20000)
                 err = page.evaluate("window.__host.error")
@@ -271,7 +279,7 @@ def main() -> int:
             ctx, page, f = open_view("show_board", {"plan": "LR"}, width=1100)
             expect(f.get_by_role("region", name="Backlog column", exact=False).first).to_be_visible()
             shot(page, "04-board")
-            card = f.locator("button[data-ticket]", has_text="Slices")
+            card = f.locator("[data-ticket]", has_text="Slices").locator("button").first
             card.focus()
             page.keyboard.press("Alt+ArrowRight")
             page.wait_for_timeout(800)
@@ -279,7 +287,7 @@ def main() -> int:
             t = next(x for x in board["tickets"] if x["title"] == "Slices")
             check("keyboard Alt+→ moves a ticket", t["status"] == "todo", t["status"])
 
-            f.locator("button[data-ticket]", has_text="Fix lifetime error").click()
+            f.locator("[data-ticket]", has_text="Fix lifetime error").locator("button").first.click()
             expect(f.get_by_role("dialog")).to_be_visible()
             f.get_by_label("Title").fill("Fix lifetime error in exercise 4 (struct refs)")
             page.wait_for_timeout(200)
@@ -298,7 +306,7 @@ def main() -> int:
             # Drag and drop. Headless Chrome cannot finish a native drag inside a
             # sandboxed (opaque-origin) iframe, so dispatch the same DragEvents the
             # browser would send. This runs the widget's real handlers.
-            src = f.locator("button[data-ticket]", has_text="Control flow")
+            src = f.locator("[data-ticket]", has_text="Control flow")
             src.evaluate("""(el) => {
               const dt = new DataTransfer()
               const lane = [...document.querySelectorAll('section')].find(s => (s.getAttribute('aria-label')||'').startsWith('In Progress column')).querySelector('div.flex.min-h-12')
@@ -369,6 +377,63 @@ def main() -> int:
             ctx, page, f = open_view("show_plan", {"plan": "WEB"}, width=420)
             expect(f.get_by_role("heading", name="Portfolio Website")).to_be_visible()
             shot(page, "10-plan-narrow")
+            ctx.close()
+
+            # ---------------- phone (390 px, touch)
+            print("phone")
+
+            def no_overflow(f, name):
+                extra = f.locator("html").evaluate("el => el.scrollWidth - el.clientWidth")
+                check(f"{name}: no sideways scroll on a phone", extra <= 1, f"{extra}px too wide")
+
+            ctx, page, f = open_view("open_dashboard", width=390, mobile=True)
+            expect(f.get_by_role("heading", name="Your Plans")).to_be_visible()
+            no_overflow(f, "dashboard")
+            shot(page, "11-phone-dashboard")
+            ctx.close()
+
+            ctx, page, f = open_view("show_plan", {"plan": "LR", "chapter": "2"}, width=390, mobile=True)
+            expect(f.get_by_role("heading", name="Learn Rust")).to_be_visible()
+            no_overflow(f, "plan")
+            h = f.get_by_role("combobox", name="Status of chapter 2").filter(visible=True).bounding_box()
+            check("chapter status control is usable on a phone", h is not None and h["height"] >= 36, str(h))
+            shot(page, "12-phone-plan")
+            ctx.close()
+
+            ctx, page, f = open_view("show_board", {"plan": "LR"}, width=390, mobile=True)
+            expect(f.get_by_role("navigation", name="Columns")).to_be_visible()
+            no_overflow(f, "board")
+            shot(page, "13-phone-board")
+            f.get_by_role("navigation", name="Columns").get_by_role("button", name="Done").tap()
+            page.wait_for_timeout(600)
+            done_box = f.get_by_role("region", name="Done column", exact=False).bounding_box()
+            check("column chips scroll the board to a column", done_box is not None and done_box["x"] >= 0 and done_box["x"] + done_box["width"] <= 392, str(done_box))
+            f.get_by_role("navigation", name="Columns").get_by_role("button", name="Backlog").tap()
+            page.wait_for_timeout(600)
+            f.get_by_role("button", name="Move LR-7").tap()
+            f.get_by_role("menuitem", name="Review").tap()
+            page.wait_for_timeout(900)
+            board = m.tool("show_board", {"plan": "LR"})["structuredContent"]
+            t = next(x for x in board["tickets"] if x["key"] == "LR-7")
+            check("touch 'Move' menu moves a ticket", t["status"] == "review", t["status"])
+            f.locator("[data-ticket]", has_text="Generic functions").locator("button").first.tap()
+            expect(f.get_by_role("dialog")).to_be_visible()
+            sheet = f.get_by_role("dialog").bounding_box()
+            check("ticket editor fills the phone width", sheet is not None and sheet["width"] >= 380, str(sheet))
+            shot(page, "14-phone-ticket")
+            ctx.close()
+
+            ctx, page, f = open_view("open_micro_app", {"app": quiz_id}, width=390, mobile=True)
+            inner = f.frame_locator("iframe[title='Borrow Checker Quiz']")
+            inner.get_by_role("button", name="Show answer").tap()
+            expect(inner.get_by_text("Clicks: 1")).to_be_visible()
+            no_overflow(f, "micro app")
+            shot(page, "15-phone-micro-app")
+            ctx.close()
+
+            ctx, page, f = open_view("show_library", width=390, mobile=True, theme="dark")
+            no_overflow(f, "library")
+            shot(page, "16-phone-library-dark")
             ctx.close()
 
             browser.close()

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>chapter-view preview</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" />
+    <style>
+      /*
+        VOICE  calm, practical: this page is a frame for the real widget
+        IDEA   a desk mat under a notebook: the widget sits on it, notes appear beside it
+        PICTURE the live widget itself, at the top, full width
+        COLOUR and TYPE  stone ground, black ink, brick accent; Schibsted Grotesk
+        LAYOUT one column; slim header, widget, then a short "how this differs from Claude" note
+      */
+      :root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#141312,#f2efe9);--muted:light-dark(#5d5a55,#b3afa7);--panel:light-dark(#ffffff,#22201d);--line:light-dark(#d4d0c8,#34312d);--accent:#c8371e}
+      :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+      *{box-sizing:border-box;min-width:0}
+      body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Schibsted Grotesk",ui-sans-serif,system-ui,sans-serif;overflow-x:clip}
+      .top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:14px max(3vw,12px) 10px;max-width:1240px;margin:0 auto}
+      .top h1{font-size:18px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.01em}
+      .top p{margin:0;color:var(--muted);font-size:13px;flex:1 1 260px}
+      .btn{appearance:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-size:13px;border-radius:999px;padding:8px 14px;min-height:40px;cursor:pointer}
+      .btn:hover{border-color:var(--ink)}.btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+      .stage{max-width:1240px;margin:0 auto;padding:0 max(3vw,8px) 16px}
+      .frame{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+      .frame iframe{display:block;width:100%;height:520px;border:0;background:transparent}
+      .frame.full{position:fixed;inset:0;z-index:20;border-radius:0;border:0}
+      .frame.full iframe{height:100dvh}
+      .note{max-width:1240px;margin:0 auto;padding:4px max(3vw,12px) 32px;color:var(--muted);font-size:13px}
+      .note h2{font-size:13px;margin:12px 0 4px;color:var(--ink)}
+      .note ul{margin:0;padding-left:18px}
+      .toast{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(560px,calc(100% - 24px));background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 14px;font-size:14px;z-index:40;box-shadow:0 8px 30px rgba(0,0,0,.25);display:none}
+      .toast.show{display:block}
+      .toast b{display:block;font-size:12px;opacity:.75;font-weight:600;margin-bottom:4px}
+      .toast q{display:block;quotes:"“" "”"}
+      .toast a{color:inherit}
+      .toast button{float:right;margin:-4px -6px 0 8px;background:none;border:0;color:inherit;font-size:18px;min-width:40px;min-height:40px;cursor:pointer}
+      @media (prefers-reduced-motion:no-preference){.toast.show{animation:up .18s ease-out}@keyframes up{from{opacity:0;transform:translate(-50%,8px)}}}
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <h1>chapter-view</h1>
+      <p>Interactive preview with demo data. Changes stay in this browser.</p>
+      <button class="btn" id="reset" type="button">Reset Demo</button>
+    </header>
+    <main class="stage">
+      <div class="frame" id="frame-wrap"><iframe id="frame" title="chapter-view widget"></iframe></div>
+    </main>
+    <section class="note" aria-label="About this preview">
+      <h2>How this differs from the app in Claude</h2>
+      <ul>
+        <li>In Claude, the assistant opens these views and fills them with your real plans. Here, a demo plan is loaded.</li>
+        <li>Buttons like “Study With Assistant” send a message to the chat in Claude. Here, the message is shown at the bottom.</li>
+        <li>Downloads and links work through the Claude app. Here, links open in a new tab.</li>
+      </ul>
+    </section>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="./preview.ts"></script>
+  </body>
+</html>

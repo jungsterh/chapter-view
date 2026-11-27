@@ -2,8 +2,10 @@
 node_modules/
 ui/dist/
 ui/dist-host/
+ui/dist-preview/
 .env
 *.log
 .chapter-view/
 test-results/
 .tmp/
+__pycache__/

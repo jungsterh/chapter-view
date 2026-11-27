@@ -7,7 +7,8 @@
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json && vite build && node scripts/copy-asset.mjs",
     "build:host": "vite build --config vite.host.config.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build:preview": "vite build --config vite.preview.config.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.0.4",
