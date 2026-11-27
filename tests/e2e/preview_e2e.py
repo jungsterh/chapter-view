@@ -50,7 +50,13 @@ def main() -> int:
 
         f.get_by_role("navigation", name="Views").get_by_role("button", name="Board", exact=True).tap()
         expect(f.get_by_role("navigation", name="Columns")).to_be_visible()
-        f.get_by_role("button", name="Move LR-7").tap()
+        # Bring the ticket near the top of the screen first, as a person would scroll.
+        # (Playwright cannot scroll a pop-up menu inside an iframe into view.)
+        move = f.get_by_role("button", name="Move LR-7")
+        box = move.bounding_box()
+        page.evaluate(f"window.scrollBy(0, {box['y'] - 90})")
+        page.wait_for_timeout(200)
+        move.tap()
         f.get_by_role("menuitem", name="Done").tap()
         page.wait_for_timeout(500)
         f.get_by_role("navigation", name="Columns").get_by_role("button", name="Done").tap()
