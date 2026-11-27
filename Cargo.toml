@@ -1,0 +1,38 @@
+[package]
+name = "chapter-view"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "MCP App that keeps study plans, chapter layouts, a Jira-like ticket board and chat-generated micro apps in one place. Works in Claude Desktop and ChatGPT."
+license = "MIT"
+readme = "README.md"
+keywords = ["mcp", "mcp-app", "study-plan", "kanban", "claude"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "chapter-view"
+path = "src/main.rs"
+
+[lib]
+name = "chapter_view"
+path = "src/lib.rs"
+
+[dependencies]
+rmcp = { version = "3.12", default-features = false, features = ["base64", "server", "transport-io", "transport-streamable-http-server"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std", "signal", "net"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
+regex = "1"
+anyhow = "1"
+tower-http = { version = "0.6", features = ["cors"] }
+
+[dev-dependencies]
+tempfile = "3"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+
+[profile.release]
+lto = "thin"
+strip = true

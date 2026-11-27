@@ -1,0 +1,159 @@
+# chapter-view
+
+An **MCP App** that keeps your study plans and project plans, their chapter layout, a Jira-like ticket board, and the interactive micro apps that the assistant makes in chat — all in one place, with an interactive UI inside the chat.
+
+- **Do not lose useful micro apps.** When the assistant makes a quiz, a calculator, a diagram or a cheat sheet, it saves it to your library, linked to the plan and chapter. Each change is a new version.
+- **Go back to the original plan.** The plan text you started with is kept unchanged, next to the live chapter layout.
+- **Move work on a board.** Chapter sections can become tickets. Drag a ticket to Done and its section is ticked (and the other way round).
+
+Targets **Claude Desktop** first and **ChatGPT** second. Mobile is not a target yet.
+
+| Dashboard | Chapters | Board |
+|---|---|---|
+| ![Dashboard](docs/screenshots/01-dashboard.png) | ![Plan](docs/screenshots/02-plan-chapters.png) | ![Board](docs/screenshots/04-board.png) |
+| **Saved micro app** | **Ticket editor** | **Dark theme** |
+| ![Micro app](docs/screenshots/07-micro-app.png) | ![Ticket](docs/screenshots/05-ticket-editor.png) | ![Dark](docs/screenshots/09-board-dark.png) |
+
+## How it works
+
+```
+ Claude Desktop / ChatGPT
+ ┌───────────────────────────────┐        stdio (Claude Desktop)
+ │ chat ── tool calls ───────────┼──────► or Streamable HTTP (ChatGPT)
+ │                               │        ┌───────────────────────────────┐
+ │ ┌───────────────────────────┐ │        │ chapter-view (Rust, rmcp)     │
+ │ │ widget (iframe)           │◄┼─ ui:// │  tools · views · JSON store   │
+ │ │ React + shadcn/ui         │─┼──────► │  ~/.chapter-view/data.json    │
+ │ │  └ micro app (iframe)     │ │ calls  └───────────────────────────────┘
+ │ └───────────────────────────┘ │
+ └───────────────────────────────┘
+```
+
+- **Server:** Rust, on the official MCP Rust SDK ([`rmcp`](https://crates.io/crates/rmcp)). One binary, no runtime dependencies.
+- **Widget:** React + Tailwind + [shadcn/ui](https://ui.shadcn.com/) components, built into one HTML file and **embedded in the binary**. It is served as the MCP Apps resource `ui://chapter-view/app.html` (`text/html;profile=mcp-app`). It uses the host's theme variables, so it looks native in Claude and ChatGPT.
+- **Micro apps** run in a second, sandboxed iframe inside the widget. Formats: `html`, `react` (one component file; React and Tailwind load from a CDN), `svg`, `mermaid`, `markdown`, `json`.
+- **Storage:** one JSON file, atomic writes, reload on outside change. Default `~/.chapter-view/data.json` (`--data` or `CHAPTER_VIEW_DATA` to change).
+
+## Install
+
+Needs Rust 1.85 or later. Node is **not** needed to run the server (the UI is already built in `assets/`).
+
+```sh
+git clone https://github.com/<you>/chapter-view
+cd chapter-view
+cargo build --release
+./target/release/chapter-view --help
+```
+
+### Claude Desktop
+
+1. Open **Settings → Developer → Edit Config**. This opens `claude_desktop_config.json`
+   (macOS: `~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`).
+2. Add the server. Use the absolute path to the binary:
+
+   ```json
+   {
+     "mcpServers": {
+       "chapter-view": {
+         "command": "/ABSOLUTE/PATH/TO/chapter-view/target/release/chapter-view",
+         "args": []
+       }
+     }
+   }
+   ```
+   On Windows the path ends in `chapter-view.exe`.
+3. Restart Claude Desktop. Ask: *"Make me a 4-week study plan for SQL and save it to chapter-view with tickets for each topic."*
+
+### ChatGPT
+
+ChatGPT connects to MCP servers over HTTPS, so the server must have a public URL.
+
+1. Start the HTTP server with a long random path:
+
+   ```sh
+   chapter-view --http --port 3001 --mcp-path /mcp-$(openssl rand -hex 12)
+   ```
+2. Expose it with a tunnel (for example `cloudflared tunnel --url http://localhost:3001`). Add the tunnel's host name to the allowed hosts:
+
+   ```sh
+   CHAPTER_VIEW_ALLOWED_HOSTS=your-name.trycloudflare.com chapter-view --http --port 3001 --mcp-path /mcp-<secret>
+   ```
+3. In ChatGPT, turn on developer mode and add a connector with the URL `https://your-name.trycloudflare.com/mcp-<secret>`. See the [Apps SDK docs](https://developers.openai.com/apps-sdk) for the current steps.
+
+> **Warning.** HTTP mode has no user login yet. Anyone who knows the full URL can read and change your data. Use a long random `--mcp-path`, and stop the tunnel when you do not use it.
+
+### Other hosts
+
+Any host that supports the MCP Apps extension (VS Code Copilot, Goose, MCPJam, …) works over stdio or HTTP. Browser-based inspectors must be allowed with `--cors <origin>`.
+
+## Tools
+
+| Tool | UI | What it does |
+|---|:-:|---|
+| `open_dashboard` | ✓ | All plans with progress, recent micro apps, activity |
+| `show_plan` | ✓ | Chapter layout with section checklists, notes, resources, linked apps, original plan, time log |
+| `show_board` | ✓ | Jira-like board. Drag and drop, or <kbd>Alt</kbd>+arrows on a focused ticket |
+| `show_library` | ✓ | Gallery of saved micro apps, with search and filters |
+| `open_micro_app` | ✓ | Run a saved micro app (any version), download it, view source |
+| `create_plan` | ✓ | Save a plan from markdown, an outline, JSON, or a chapter list. Optional tickets per chapter or section |
+| `save_micro_app` | ✓ | Save generated output; with `app` set, add a new version |
+| `update_plan` | | Rename, tag, archive, add or reorder chapters, set board columns (with WIP limits) |
+| `update_chapter` | | Status, tick sections, notes, resources |
+| `create_tickets`, `update_ticket` | | Add, edit and move tickets (column + position) |
+| `log_study_session` | | Record minutes per plan or chapter |
+| `export_plan` | | `original` text, `markdown` progress report, or `json` |
+| `get_micro_app_source`, `search`, `delete_item`, `list_plans` | | |
+| `ui_view`, `ui_update_micro_app` | | Called only by the widget (`visibility: ["app"]`) |
+
+References are forgiving: plans by key (`RUST`), id or title; chapters by number (`2`), id or title; tickets by key (`RUST-4`); board columns by name or synonym (`doing`, `finished`).
+
+### Plan formats
+
+- **Markdown** — `#` title, `##` chapters, `###`/list items/checkboxes become sections, paragraphs become the summary, links become resources. [Example](examples/plans/learn-rust.md)
+- **Outline** — lines without indent are chapters, indented lines are sections. [Example](examples/plans/exam-outline.txt)
+- **JSON** — `chapters`, `modules`, `weeks`, `units`, `phases` or `milestones`; sections from `sections`, `topics`, `lessons`, `items` or `tasks`. [Example](examples/plans/website-launch.json)
+
+## Security
+
+- The widget and every micro app run in sandboxed iframes. Micro apps get no access to the widget, the host or your data.
+- The UI resource declares a CSP. Outside scripts can load only from `cdn.jsdelivr.net`, `unpkg.com`, `esm.sh` and `cdn.tailwindcss.com` (for React and Mermaid micro apps).
+- HTTP mode checks the `Host` header (only localhost by default) and rejects browser requests from other origins, unless you allow them with `--cors`.
+- Tool results that go to the model leave out micro app source code, so large apps do not fill the context. The widget loads the source with an app-only tool.
+
+## Development
+
+```sh
+cargo test                       # unit, flow and protocol tests (stdio + HTTP)
+cargo clippy --all-targets
+
+cd ui
+npm install
+npm run build                    # builds the widget and copies it to ../assets/
+npm run build:host               # builds the test host for the browser test
+
+cd ..
+pip install playwright
+python3 tests/e2e/ui_e2e.py      # headless Chrome: renders every view in an MCP Apps host, clicks through, saves screenshots
+```
+
+To try UI changes without a Rust rebuild, point the server at the built file: `CHAPTER_VIEW_UI_HTML=ui/dist/index.html`.
+
+Layout:
+
+```
+src/            Rust server: model, store, importers, service (domain), views, mcp (tools + resource), main (CLI)
+ui/src/         Widget: app shell, views, shadcn/ui components, micro app renderer
+ui/test-host/   Minimal MCP Apps host (AppBridge) used by the browser test
+assets/         Built widget, embedded with include_str!
+tests/          Rust integration tests, and tests/e2e (Python + Playwright)
+```
+
+## Roadmap
+
+- Login for HTTP mode (OAuth), so ChatGPT use does not depend on a secret URL.
+- Sync the data file between machines.
+- Mobile layout.
+
+## License
+
+MIT

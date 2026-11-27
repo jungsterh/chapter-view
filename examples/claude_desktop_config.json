@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "chapter-view": {
+      "command": "/ABSOLUTE/PATH/TO/chapter-view/target/release/chapter-view",
+      "args": []
+    }
+  }
+}

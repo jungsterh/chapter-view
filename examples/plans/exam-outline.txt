@@ -1,0 +1,7 @@
+Week 1: Linear algebra refresher
+  vectors and matrices
+  eigenvalues
+Week 2: Probability
+  - [x] Bayes rule
+  - distributions
+Week 3: Practice exams

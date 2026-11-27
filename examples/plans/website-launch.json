@@ -1,0 +1,9 @@
+{
+  "title": "Portfolio Website",
+  "description": "Personal site with a blog and project pages.",
+  "milestones": [
+    { "name": "Design", "goal": "Agree on layout and style.", "tasks": ["Wireframes", "Color palette", { "title": "Pick fonts", "done": true }] },
+    { "name": "Build", "tasks": ["Layout", "Blog engine", "Project pages"], "resources": ["https://developer.mozilla.org/"] },
+    { "name": "Launch", "tasks": ["Domain and hosting", "Analytics"] }
+  ]
+}
