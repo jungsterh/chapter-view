@@ -105,6 +105,17 @@ There is no `railway.json` on purpose: Railway no longer lets new services use c
 
 The same warning as for ChatGPT applies: there is no login yet, so keep the path secret.
 
+### Use it the Claude way: pinned, side panel, live
+
+chapter-view uses three Claude features, so you do not need to ask for it again and again:
+
+- **Pin it.** `open_dashboard` is a global entry point. Claude lists the app on the **Artifacts** page on claude.ai, where you open it without asking Claude and can pin it to the sidebar. After a deploy, refresh the tool list once: **Settings → Connectors → chapter-view → ⋯ → Refresh tools list**.
+- **Side panel.** Views ask to open in the side panel next to the conversation (`preferredDisplayMode: "fullscreen"`), so the app stays visible while you chat. A new chapter-view view replaces the one in the panel. On phones and in narrow windows the view opens full screen instead.
+- **Claude drives the open view.** The view gives Claude three app tools: `show_view` (switch to the dashboard, a plan, a board, the library or a micro app), `refresh_view` and `get_view_state`. So "show me the CV board" changes the open view instead of opening a new one.
+- **Live.** The open view reloads its data every 15 seconds while it is visible, and when you come back to it, so changes that Claude makes in the chat show up by themselves.
+
+These features need the unified Claude experience (chat and Cowork in one). Where they are not available, the views still work inline in the chat.
+
 ### Try the UI without a server
 
 `npm run build:preview` (in `ui/`) builds `ui/dist-preview/index.html`: one HTML page with the real widget, a small in-browser stand-in for the server, and demo data made by the real server (`scripts/make_preview_seed.py`). Open it on any device. Changes stay in that browser.
@@ -131,6 +142,7 @@ Any host that supports the MCP Apps extension (VS Code Copilot, Goose, MCPJam, �
 | `export_plan` | | `original` text, `markdown` progress report, or `json` |
 | `get_micro_app_source`, `search`, `delete_item`, `list_plans` | | |
 | `ui_view`, `ui_update_micro_app` | | Called only by the widget (`visibility: ["app"]`) |
+| `show_view`, `refresh_view`, `get_view_state` | | App tools offered by the open view, so Claude can change what is on screen |
 
 References are forgiving: plans by key (`RUST`), id or title; chapters by number (`2`), id or title; tickets by key (`RUST-4`); board columns by name or synonym (`doing`, `finished`).
 

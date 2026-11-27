@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { applyDocumentTheme, type App as McpApp, type McpUiHostContext } from "@modelcontextprotocol/ext-apps"
+import type { CallToolResult, Tool } from "@modelcontextprotocol/client"
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react"
 import { BookOpenIcon, KanbanSquareIcon, LayoutDashboardIcon, LibraryIcon, Maximize2Icon, Minimize2Icon } from "lucide-react"
 import { toast } from "sonner"
@@ -37,16 +38,16 @@ export function Root() {
   const sawToolTraffic = useRef(false)
   const appRef = useRef<McpApp | null>(null)
 
-  const callRaw = useCallback(async (name: string, args: Record<string, unknown>) => {
+  const callRaw = useCallback(async (name: string, args: Record<string, unknown>, quiet = false) => {
     const app = appRef.current
     if (!app) throw new Error("Not connected to the host yet. Try again in a moment.")
-    setBusy((n) => n + 1)
+    if (!quiet) setBusy((n) => n + 1)
     try {
       const r = await app.callServerTool({ name, arguments: args })
       if (r.isError) throw new Error(resultText(r) || `${name} failed.`)
       return r
     } finally {
-      setBusy((n) => n - 1)
+      if (!quiet) setBusy((n) => n - 1)
     }
   }, [])
 
@@ -72,9 +73,13 @@ export function Root() {
 
   const { app, isConnected, error } = useApp({
     appInfo: { name: "chapter-view", version: VERSION },
-    capabilities: {},
+    // Both modes: inline in the chat, and fullscreen (Claude's side panel, or full screen on phones).
+    // tools: the view offers app tools that Claude can call to change what is on screen.
+    capabilities: { availableDisplayModes: ["inline", "fullscreen"], tools: { listChanged: true } },
     onAppCreated: (a) => {
       appRef.current = a
+      a.onlisttools = async () => ({ tools: APP_TOOLS })
+      a.oncalltool = async (p) => appToolRef.current(p.name, (p.arguments ?? {}) as Record<string, unknown>)
       a.ontoolinput = () => {
         sawToolTraffic.current = true
         setWaitingForTool(true)
@@ -121,6 +126,67 @@ export function Root() {
   )
   const navigateRef = useRef(navigate)
   navigateRef.current = navigate
+  const viewRef = useRef(view)
+  viewRef.current = view
+  const busyRef = useRef(busy)
+  busyRef.current = busy
+
+  /** Load the current view again without a spinner. Only re-render when the data changed. */
+  const refreshQuietly = useCallback(async () => {
+    const v = viewRef.current
+    if (!v || busyRef.current > 0) return
+    try {
+      const r = await callRaw("ui_view", requestFor(v) as unknown as Record<string, unknown>, true)
+      const next = r.structuredContent
+      if (isView(next) && viewRef.current === v && JSON.stringify(next) !== JSON.stringify(v)) setView(next)
+    } catch {
+      /* keep what is shown; the next refresh tries again */
+    }
+  }, [callRaw])
+
+  // App tools: Claude can change the open view instead of opening a new one.
+  const appToolRef = useRef<(name: string, args: Record<string, unknown>) => Promise<CallToolResult>>(async () => toolText("Not ready.", true))
+  appToolRef.current = async (name, args) => {
+    switch (name) {
+      case "show_view": {
+        const req = { ...args } as unknown as ViewRequest
+        if (!["dashboard", "plan", "board", "library", "app"].includes(String(args.view))) return toolText("Give view: dashboard, plan, board, library or app.", true)
+        if (args.view === "plan" && !args.plan) return toolText("Give plan (key, id or title) to show a plan.", true)
+        if (args.view === "app" && !args.app) return toolText("Give app (id or title) to show a micro app.", true)
+        try {
+          const r = await callRaw("ui_view", req as unknown as Record<string, unknown>)
+          if (!isView(r.structuredContent)) return toolText("The server sent no view.", true)
+          await show(r.structuredContent)
+          return toolText(`Now showing: ${describeForModel(r.structuredContent)}`)
+        } catch (e) {
+          return toolText((e as Error).message, true)
+        }
+      }
+      case "refresh_view":
+        if (!viewRef.current) return toolText("No view is open yet.", true)
+        await navigateRef.current(requestFor(viewRef.current))
+        return toolText(`Reloaded. ${viewRef.current ? describeForModel(viewRef.current) : ""}`)
+      case "get_view_state":
+        return toolText(viewRef.current ? describeForModel(viewRef.current) : "No view is open yet.")
+    }
+    return toolText(`Unknown tool ${name}. Use show_view, refresh_view or get_view_state.`, true)
+  }
+
+  // Keep the open view fresh: Claude may change data with other tools while it is open.
+  useEffect(() => {
+    if (!isConnected) return
+    const tick = () => {
+      if (document.visibilityState === "visible") void refreshQuietly()
+    }
+    const id = window.setInterval(tick, 15000)
+    document.addEventListener("visibilitychange", tick)
+    window.addEventListener("focus", tick)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener("visibilitychange", tick)
+      window.removeEventListener("focus", tick)
+    }
+  }, [isConnected, refreshQuietly])
 
   // Tell the model what the user is looking at, so "this chapter" works in the chat.
   useEffect(() => {
@@ -274,6 +340,44 @@ export function Root() {
     </BridgeContext.Provider>
   )
 }
+
+function toolText(text: string, isError = false): CallToolResult {
+  return { content: [{ type: "text", text }], ...(isError && { isError: true }) }
+}
+
+const APP_TOOLS: Tool[] = [
+  {
+    name: "show_view",
+    title: "Show a chapter-view screen",
+    description:
+      "Switch the open chapter-view view to the dashboard, a plan, a ticket board, the micro app library or one micro app, instead of opening a new view.\nview: dashboard | plan | board | library | app. plan: plan key, id or title (needed for plan). chapter: chapter number or title to open in a plan. filter: board ticket filter. query: library search. app: micro app id or title (needed for app).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        view: { type: "string", enum: ["dashboard", "plan", "board", "library", "app"] },
+        plan: { type: "string" },
+        chapter: { type: "string" },
+        filter: { type: "string" },
+        query: { type: "string" },
+        app: { type: "string" },
+        version: { type: "integer" },
+      },
+      required: ["view"],
+    },
+  },
+  {
+    name: "refresh_view",
+    title: "Refresh the chapter-view screen",
+    description: "Reload the open chapter-view view from the server, after you changed plans, chapters, tickets or micro apps with other chapter-view tools.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_view_state",
+    title: "Read the chapter-view screen",
+    description: "Tell which chapter-view screen the user has open now: the view, the plan and the current chapter.",
+    inputSchema: { type: "object", properties: {} },
+  },
+]
 
 function describeForModel(v: AnyView): string {
   switch (v.view) {

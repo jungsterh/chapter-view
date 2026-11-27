@@ -46,8 +46,18 @@ fn ui_html() -> String {
 }
 
 fn resource_ui_meta() -> Value {
-    json!({ "ui": { "prefersBorder": true, "csp": { "resourceDomains": UI_RESOURCE_DOMAINS, "connectDomains": UI_RESOURCE_DOMAINS } } })
+    json!({ "ui": {
+        "prefersBorder": true,
+        "csp": { "resourceDomains": UI_RESOURCE_DOMAINS, "connectDomains": UI_RESOURCE_DOMAINS },
+        // Claude: open views in the side panel next to the conversation (full screen where no panel).
+        // Other hosts ignore this field.
+        "preferredDisplayMode": "fullscreen"
+    } })
 }
+
+/// Tools that people can open without asking Claude (Claude lists them on the Artifacts
+/// page, where they can be pinned to the sidebar). Needs a remote or custom connector.
+const ENTRY_POINT_TOOLS: &[&str] = &["open_dashboard"];
 
 // ------------------------------------------------------------------ tool definitions
 
@@ -108,8 +118,8 @@ fn tool_defs() -> Vec<ToolDef> {
     vec![
         t(
             "open_dashboard",
-            "Open dashboard",
-            "Show all study and project plans with progress, recent micro apps and recent activity.",
+            "chapter-view dashboard",
+            "Show all study and project plans with progress, recent micro apps and recent activity. All inputs are optional.",
             obj(json!({ "includeArchived": { "type": "boolean" } }), &[]),
             Some(("Opening dashboard…", "Dashboard ready")),
             true,
@@ -398,6 +408,9 @@ fn to_tool(d: &ToolDef) -> Tool {
             meta.insert("openai/toolInvocation/invoking".into(), json!(invoking));
             meta.insert("openai/toolInvocation/invoked".into(), json!(invoked));
             meta.insert("openai/widgetAccessible".into(), json!(true));
+        }
+        if ENTRY_POINT_TOOLS.contains(&d.name) {
+            meta.insert("openai/ui".into(), json!({ "entrypoints": [{ "type": "global" }] }));
         }
     }
     let mut v = json!({

@@ -126,6 +126,7 @@ async function main() {
       },
     },
   )
+  ;(window as unknown as { __bridge: AppBridge }).__bridge = bridge
   bridge.onmessage = async (p) => {
     state.messages.push(p)
     return {}

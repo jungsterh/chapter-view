@@ -64,6 +64,9 @@ fn check_listing(tools: &Value) {
     assert_eq!(board["_meta"]["ui"]["resourceUri"], UI_URI);
     assert_eq!(board["_meta"]["openai/outputTemplate"], UI_URI);
     assert_eq!(board["annotations"]["readOnlyHint"], true);
+    let dash = tools.iter().find(|t| t["name"] == "open_dashboard").unwrap();
+    assert_eq!(dash["_meta"]["openai/ui"]["entrypoints"][0]["type"], "global", "dashboard is a global entry point");
+    assert!(board["_meta"].get("openai/ui").is_none());
     let ui_view = tools.iter().find(|t| t["name"] == "ui_view").unwrap();
     assert_eq!(ui_view["_meta"]["ui"]["visibility"], json!(["app"]));
     let del = tools.iter().find(|t| t["name"] == "delete_item").unwrap();
@@ -102,6 +105,7 @@ fn stdio_session() {
     let read = c.request("resources/read", json!({ "uri": UI_URI }));
     let content = &read["result"]["contents"][0];
     assert_eq!(content["mimeType"], "text/html;profile=mcp-app");
+    assert_eq!(content["_meta"]["ui"]["preferredDisplayMode"], "fullscreen");
     assert!(content["_meta"]["ui"]["csp"]["resourceDomains"].as_array().unwrap().iter().any(|d| d == "https://esm.sh"));
     let html = content["text"].as_str().unwrap();
     assert!(html.len() > 10_000 && html.contains("<div id=\"root\">"), "UI bundle is embedded");
