@@ -97,7 +97,7 @@ All steps work from a phone browser.
    - `CHAPTER_VIEW_MCP_PATH` = `/mcp-` followed by a long random string (this is your secret)
    - `RAILWAY_RUN_UID` = `0` (Railway mounts volumes as root)
 3. Add a **volume** to the service with mount path `/data`. Without it, your data is lost when the service restarts.
-4. In **Settings → Networking**, choose **Generate Domain**. If Railway asks for a port, use the one in the deploy log line `ready on http://0.0.0.0:<port>/…`.
+4. Add the variable `PORT` = `3001`. In **Settings → Networking**, choose **Generate Domain** with port `3001`.
 5. Optional: in **Settings → Deploy**, set the healthcheck path to `/health`.
 6. On claude.ai (web), open **Settings → Connectors → Add custom connector**, and enter `https://<your-domain>/mcp-<your-secret>`. The connector then shows in the mobile apps too.
 

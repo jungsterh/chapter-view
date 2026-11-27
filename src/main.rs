@@ -97,7 +97,9 @@ async fn main() -> Result<()> {
     }
 
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await.with_context(|| format!("cannot listen on {host}:{port}"))?;
-    eprintln!("[{SERVER_NAME}] ready on http://{}{mcp_path} · data {}", listener.local_addr()?, data.display());
+    // Do not print a secret path in full: hosting platforms keep logs.
+    let shown_path = if mcp_path == "/mcp" { mcp_path.clone() } else { format!("{}…", mcp_path.chars().take(8).collect::<String>()) };
+    eprintln!("[{SERVER_NAME}] ready on http://{}{shown_path} · data {}", listener.local_addr()?, data.display());
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
