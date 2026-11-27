@@ -191,3 +191,17 @@ fn example_plans_import() {
     let r = run(&store, "list_plans", json!({}));
     assert!(text(&r).contains("Portfolio Website") && text(&r).contains("Learn Rust"));
 }
+
+#[test]
+fn log_line_has_no_user_content() {
+    use chapter_view::mcp::log_line;
+    let store = Store::memory();
+    let args = json!({ "plan": "My secret thesis plan", "chapter": "Chapter about \"private\" things" });
+    let out = call(&store, "show_plan", &args);
+    let line = log_line("show_plan", &args, &out, std::time::Duration::from_millis(3));
+    assert!(line.contains("tool=show_plan error=user"), "{line}");
+    assert!(line.contains("args=[chapter,plan]") || line.contains("args=[plan,chapter]"), "{line}");
+    assert!(!line.contains("secret") && !line.contains("thesis") && !line.contains("private"), "user text leaked: {line}");
+    let ok = call(&store, "open_dashboard", &json!({}));
+    assert!(log_line("open_dashboard", &json!({}), &ok, std::time::Duration::from_millis(1)).contains("tool=open_dashboard ok"));
+}

@@ -103,13 +103,15 @@ All steps work from a phone browser.
 
 There is no `railway.json` on purpose: Railway no longer lets new services use config files.
 
+To test each deploy automatically, add the repo secret `CHAPTER_VIEW_URL` (your full connector address) in **GitHub → Settings → Secrets and variables → Actions**. The **Live smoke test** workflow then waits for Railway to run the new commit (it reads `/health`), and runs the full flow with a test plan that it deletes at the end.
+
 The same warning as for ChatGPT applies: there is no login yet, so keep the path secret.
 
 ### Use it the Claude way: pinned, side panel, live
 
 chapter-view uses three Claude features, so you do not need to ask for it again and again:
 
-- **Pin it.** `open_dashboard` is a global entry point. Claude lists the app on the **Artifacts** page on claude.ai, where you open it without asking Claude and can pin it to the sidebar. After a deploy, refresh the tool list once: **Settings → Connectors → chapter-view → ⋯ → Refresh tools list**.
+- **Pin it.** `open` is a global entry point. Claude lists the app on the **Artifacts** page on claude.ai, where you open it without asking Claude and can pin it to the sidebar. After a deploy, refresh the tool list once: **Settings → Connectors → chapter-view → ⋯ → Refresh tools list**.
 - **Side panel.** Views ask to open in the side panel next to the conversation (`preferredDisplayMode: "fullscreen"`), so the app stays visible while you chat. A new chapter-view view replaces the one in the panel. On phones and in narrow windows the view opens full screen instead.
 - **Claude drives the open view.** The view gives Claude three app tools: `show_view` (switch to the dashboard, a plan, a board, the library or a micro app), `refresh_view` and `get_view_state`. So "show me the CV board" changes the open view instead of opening a new one.
 - **Live.** The open view reloads its data every 15 seconds while it is visible, and when you come back to it, so changes that Claude makes in the chat show up by themselves.
@@ -126,25 +128,28 @@ Any host that supports the MCP Apps extension (VS Code Copilot, Goose, MCPJam, �
 
 ## Tools
 
+Claude sees 8 tools. Fewer tools means fewer wrong calls.
+
 | Tool | UI | What it does |
 |---|:-:|---|
-| `open_dashboard` | ✓ | All plans with progress, recent micro apps, activity |
-| `show_plan` | ✓ | Chapter layout with section checklists, notes, resources, linked apps, original plan, time log |
-| `show_board` | ✓ | Jira-like board. Drag and drop, <kbd>Alt</kbd>+arrows on a focused ticket, or the Move menu on touch screens |
-| `show_library` | ✓ | Gallery of saved micro apps, with search and filters |
-| `open_micro_app` | ✓ | Run a saved micro app (any version), download it, view source |
-| `create_plan` | ✓ | Save a plan from markdown, an outline, JSON, or a chapter list. Optional tickets per chapter or section |
+| `open` | ✓ | Show a screen: `plans`, `chapters`, `board`, `apps`, `original` (the plan text as first saved) or `app` (one micro app). All inputs are optional; it is also the pin-able entry point |
+| `save_plan` | ✓ | Create a plan from markdown, an outline, JSON or a chapter list (optional tickets per chapter or section), or change a plan when `plan` is given |
+| `update_progress` | | Chapter status, tick sections, notes, resources, and study time, in one call |
+| `update_tickets` | | Create, change and move tickets, many in one call. A bad item does not stop the others |
 | `save_micro_app` | ✓ | Save generated output; with `app` set, add a new version |
-| `update_plan` | | Rename, tag, archive, add or reorder chapters, set board columns (with WIP limits) |
-| `update_chapter` | | Status, tick sections, notes, resources |
-| `create_tickets`, `update_ticket` | | Add, edit and move tickets (column + position) |
-| `log_study_session` | | Record minutes per plan or chapter |
-| `export_plan` | | `original` text, `markdown` progress report, or `json` |
-| `get_micro_app_source`, `search`, `delete_item`, `list_plans` | | |
-| `ui_view`, `ui_update_micro_app` | | Called only by the widget (`visibility: ["app"]`) |
-| `show_view`, `refresh_view`, `get_view_state` | | App tools offered by the open view, so Claude can change what is on screen |
+| `export` | | A plan as markdown / original / JSON, a micro app's source, or a backup of all data |
+| `find` | | List plans, or search everything |
+| `delete` | | Delete a plan, chapter, ticket or micro app |
 
-References are forgiving: plans by key (`RUST`), id or title; chapters by number (`2`), id or title; tickets by key (`RUST-4`); board columns by name or synonym (`doing`, `finished`).
+The view also offers app tools to Claude (`show_view`, `refresh_view`, `get_view_state`), and uses three tools of its own that Claude does not see (`ui_view`, `ui_update_micro_app`, `ui_backup`).
+
+Chapters and sections can be given as a number (1 = first) or as text. The tool names from before the merge (`create_plan`, `show_board`, …) still work, so a chat with an old tool list does not break.
+
+References are forgiving: plans by key (`RUST`), id or title; tickets by key (`RUST-4`); board columns by name or synonym (`doing`, `finished`).
+
+### Backup
+
+The dashboard has a **Download Backup** button: one JSON file with all your data, including micro app sources. You can also ask Claude to "export all my chapter-view data".
 
 ### Plan formats
 
@@ -157,6 +162,8 @@ References are forgiving: plans by key (`RUST`), id or title; chapters by number
 - The widget and every micro app run in sandboxed iframes. Micro apps get no access to the widget, the host or your data.
 - The UI resource declares a CSP. Outside scripts can load only from `cdn.jsdelivr.net`, `unpkg.com`, `esm.sh` and `cdn.tailwindcss.com` (for React and Mermaid micro apps).
 - HTTP mode checks the `Host` header (only localhost by default) and rejects browser requests from other origins, unless you allow them with `--cors`.
+- The HTTP server is stateless, so a redeploy does not break an open chat.
+- Each tool call writes one log line: tool name, result, time and the names of the arguments. It never logs your content; quoted text in error messages is replaced with "…".
 - Tool results that go to the model leave out micro app source code, so large apps do not fill the context. The widget loads the source with an app-only tool.
 
 ## Development
@@ -174,6 +181,7 @@ cd ..
 pip install playwright
 python3 tests/e2e/ui_e2e.py      # headless Chrome: every view in an MCP Apps host, desktop and phone (390 px, touch), with screenshots
 python3 tests/e2e/preview_e2e.py # the stand-alone preview page on a phone
+CHAPTER_VIEW_URL=https://<host>/<secret-path> python3 scripts/smoke_test.py   # full flow against a live server
 ```
 
 To try UI changes without a Rust rebuild, point the server at the built file: `CHAPTER_VIEW_UI_HTML=ui/dist/index.html`.

@@ -33,7 +33,7 @@ const STATUSES: ChapterStatus[] = ["not_started", "in_progress", "done", "skippe
 export function PlanScreen({ v }: { v: PlanDetailView }) {
   const b = useBridge()
   const p = v.plan
-  const [tab, setTab] = useState("chapters")
+  const [tab, setTab] = useState(v.tab === "original" && v.plan.source ? "original" : "chapters")
   const appsById = useMemo(() => new Map(v.apps.map((a) => [a.id, a])), [v.apps])
   const doneChapters = v.chapters.filter((c) => c.status === "done").length
 
@@ -137,7 +137,7 @@ function ChapterItem({ plan, c, n, focus, apps }: { plan: PlanDetailView["plan"]
     }
   }, [focus])
 
-  const update = (args: Record<string, unknown>, msg?: string) => b.mutate("update_chapter", { plan: plan.id, chapter: c.id, ...args }, msg)
+  const update = (args: Record<string, unknown>, msg?: string) => b.mutate("update_progress", { plan: plan.id, chapter: c.id, ...args }, msg)
 
   return (
     <li ref={ref} className="scroll-mt-16">
@@ -296,7 +296,7 @@ function ChapterItem({ plan, c, n, focus, apps }: { plan: PlanDetailView["plan"]
                   e.preventDefault()
                   const m = Number(mins)
                   if (!(m > 0)) return
-                  void b.mutate("log_study_session", { plan: plan.id, chapter: c.id, minutes: m }, `Logged ${minutes(m)}`).then((ok) => ok && setMins(""))
+                  void b.mutate("update_progress", { plan: plan.id, chapter: c.id, minutes: m }, `Logged ${minutes(m)}`).then((ok) => ok && setMins(""))
                 }}
               >
                 <div className="flex flex-col gap-1">

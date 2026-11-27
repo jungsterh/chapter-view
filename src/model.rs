@@ -438,6 +438,9 @@ pub enum View {
         apps: Vec<MicroAppSummary>,
         #[serde(rename = "focusChapterId", skip_serializing_if = "Option::is_none")]
         focus_chapter_id: Option<String>,
+        /// Tab to open first: chapters (default) or original.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
     },
     Board {
         plans: Vec<PlanRef>,

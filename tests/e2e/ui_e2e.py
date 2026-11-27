@@ -125,16 +125,15 @@ class Mcp:
 
 def seed(m: "Mcp") -> str:
     """Fill a fresh server with demo data. Returns the quiz micro app id."""
-    m.tool("create_plan", {"source": PLAN_MD, "createTickets": "sections", "tags": ["rust", "backend"]})
-    m.tool("create_plan", {"title": "Portfolio Website", "kind": "project", "key": "WEB", "description": "Personal site with a blog and project pages.",
+    m.tool("save_plan", {"source": PLAN_MD, "createTickets": "sections", "tags": ["rust", "backend"]})
+    m.tool("save_plan", {"title": "Portfolio Website", "kind": "project", "key": "WEB", "description": "Personal site with a blog and project pages.",
                            "chapters": [{"title": "Design", "sections": ["Wireframes", "Color palette"]}, {"title": "Build", "sections": ["Layout", "Blog engine"]}, {"title": "Launch"}],
                            "createTickets": "chapters"})
-    m.tool("update_chapter", {"plan": "LR", "chapter": "2", "completeSections": ["1"], "appendNote": "Moves transfer ownership; Copy types are copied."})
-    m.tool("update_ticket", {"ticket": "LR-2", "status": "in progress"})
-    m.tool("update_ticket", {"ticket": "LR-5", "status": "review", "priority": "high", "labels": ["exam"]})
-    m.tool("create_tickets", {"plan": "LR", "tickets": [{"title": "Fix lifetime error in exercise 4", "type": "bug", "priority": "highest", "chapter": "2", "due": "2026-12-05"}]})
-    m.tool("log_study_session", {"plan": "LR", "chapter": "1", "minutes": 45})
-    m.tool("log_study_session", {"plan": "LR", "chapter": "2", "minutes": 30, "note": "borrowing"})
+    m.tool("update_progress", {"plan": "LR", "chapter": 2, "completeSections": [1], "appendNote": "Moves transfer ownership; Copy types are copied."})
+    m.tool("update_tickets", {"update": [{"ticket": "LR-2", "status": "in progress"}, {"ticket": "LR-5", "status": "review", "priority": "high", "labels": ["exam"]}]})
+    m.tool("update_tickets", {"plan": "LR", "create": [{"title": "Fix lifetime error in exercise 4", "type": "bug", "priority": "highest", "chapter": 2, "due": "2026-12-05"}]})
+    m.tool("update_progress", {"plan": "LR", "chapter": 1, "minutes": 45})
+    m.tool("update_progress", {"plan": "LR", "chapter": 2, "minutes": 30, "timeNote": "borrowing"})
     quiz = m.tool("save_micro_app", {"title": "Borrow Checker Quiz", "content": COUNTER_APP, "plan": "LR", "chapter": "2", "tags": ["quiz"], "description": "Quick self-test on references."})
     quiz_id = quiz["structuredContent"]["app"]["id"]
     m.tool("save_micro_app", {"title": "Ownership Diagram", "content": SVG_APP, "plan": "LR", "chapter": "2", "pinned": True})
@@ -236,7 +235,7 @@ def main() -> int:
 
             # ---------------- dashboard
             print("dashboard")
-            ctx, page, f = open_view("open_dashboard")
+            ctx, page, f = open_view("open")
             expect(f.get_by_role("heading", name="Your Plans")).to_be_visible()
             expect(f.get_by_text("Learn Rust").first).to_be_visible()
             expect(f.get_by_text("Portfolio Website").first).to_be_visible()
@@ -258,11 +257,15 @@ def main() -> int:
             check("app tool get_view_state reports the screen", "Learn Rust" in json.dumps(r), json.dumps(r)[:200])
             r = page.evaluate("window.__bridge.callTool({ name: 'show_view', arguments: { view: 'plan' } })")
             check("app tool explains bad input", r.get("isError") is True and "Give plan" in json.dumps(r), json.dumps(r)[:200])
-            m.tool("create_tickets", {"plan": "LR", "tickets": [{"title": "Added by Claude while the view is open", "status": "backlog"}]})
+            m.tool("update_tickets", {"plan": "LR", "create": [{"title": "Added by Claude while the view is open", "status": "backlog"}]})
             expect(f.get_by_text("Added by Claude while the view is open")).to_be_visible(timeout=25000)
             check("open view picks up server changes by itself", True)
             page.evaluate("window.__bridge.callTool({ name: 'show_view', arguments: { view: 'dashboard' } })")
             expect(f.get_by_role("heading", name="Your Plans")).to_be_visible()
+            f.get_by_role("button", name="Download Backup").click()
+            page.wait_for_timeout(500)
+            dl = json.dumps(page.evaluate("window.__host.downloads"))
+            check("Download Backup gives a full JSON backup", "chapter-view-backup-" in dl and "Borrow Checker Quiz" in dl and "Clicks:" in dl, dl[:200])
             f.get_by_role("button", name="Open Plan").first.click()
             expect(f.get_by_role("tab", name="Chapters")).to_be_visible()
             check("navigate dashboard → plan inside the widget", "ui_view" in page.evaluate("window.__host.toolCalls"))
@@ -270,14 +273,14 @@ def main() -> int:
 
             # ---------------- plan
             print("plan")
-            ctx, page, f = open_view("show_plan", {"plan": "LR", "chapter": "2"})
+            ctx, page, f = open_view("open", {"plan": "LR", "chapter": "2"})
             expect(f.get_by_role("heading", name="Learn Rust")).to_be_visible()
             expect(f.get_by_text("References and borrowing")).to_be_visible()
             shot(page, "02-plan-chapters")
             f.get_by_label("References and borrowing").click()
-            page.wait_for_function("window.__host.toolCalls.filter(n => n === 'update_chapter').length >= 1", timeout=10000)
+            page.wait_for_function("window.__host.toolCalls.filter(n => n === 'update_progress').length >= 1", timeout=10000)
             page.wait_for_timeout(400)
-            board = m.tool("show_board", {"plan": "LR"})["structuredContent"]
+            board = m.tool("open", {"plan": "LR", "view": "board"})["structuredContent"]
             t = next(x for x in board["tickets"] if x["title"] == "References and borrowing")
             check("ticking a section moves its ticket to Done", t["status"] == "done", t["status"])
             f.locator("li", has_text="Ownership and Borrowing").get_by_role("button", name="Study With Assistant").first.click()
@@ -294,14 +297,14 @@ def main() -> int:
 
             # ---------------- board
             print("board")
-            ctx, page, f = open_view("show_board", {"plan": "LR"}, width=1100)
+            ctx, page, f = open_view("open", {"plan": "LR", "view": "board"}, width=1100)
             expect(f.get_by_role("region", name="Backlog column", exact=False).first).to_be_visible()
             shot(page, "04-board")
             card = f.locator("[data-ticket]", has_text="Slices").locator("button").first
             card.focus()
             page.keyboard.press("Alt+ArrowRight")
             page.wait_for_timeout(800)
-            board = m.tool("show_board", {"plan": "LR"})["structuredContent"]
+            board = m.tool("open", {"plan": "LR", "view": "board"})["structuredContent"]
             t = next(x for x in board["tickets"] if x["title"] == "Slices")
             check("keyboard Alt+→ moves a ticket", t["status"] == "todo", t["status"])
 
@@ -312,7 +315,7 @@ def main() -> int:
             shot(page, "05-ticket-editor")
             f.get_by_role("button", name="Save Ticket").click()
             page.wait_for_timeout(800)
-            board = m.tool("show_board", {"plan": "LR"})["structuredContent"]
+            board = m.tool("open", {"plan": "LR", "view": "board"})["structuredContent"]
             check("ticket editor saves changes", any(x["title"].endswith("(struct refs)") for x in board["tickets"]))
 
             f.get_by_role("button", name="New Ticket").click()
@@ -342,20 +345,20 @@ def main() -> int:
               }, 50))
             }""")
             page.wait_for_timeout(900)
-            board = m.tool("show_board", {"plan": "LR"})["structuredContent"]
+            board = m.tool("open", {"plan": "LR", "view": "board"})["structuredContent"]
             t = next(x for x in board["tickets"] if x["title"] == "Control flow")
             check("drag and drop moves a ticket (saved on server)", t["status"] == "in_progress", t["status"])
             ctx.close()
 
             # ---------------- library and viewer
             print("library")
-            ctx, page, f = open_view("show_library")
+            ctx, page, f = open_view("open", {"view": "apps"})
             expect(f.get_by_role("heading", name="Micro App Library")).to_be_visible()
             shot(page, "06-library")
             ctx.close()
 
             print("viewer")
-            ctx, page, f = open_view("open_micro_app", {"app": quiz_id})
+            ctx, page, f = open_view("open", {"view": "app", "app": quiz_id})
             inner = f.frame_locator("iframe[title='Borrow Checker Quiz']")
             expect(inner.get_by_text("Can you have two mutable references at once?")).to_be_visible(timeout=10000)
             inner.get_by_role("button", name="Show answer").click()
@@ -369,13 +372,13 @@ def main() -> int:
             check("download goes through the host", len(dl) == 1 and "Borrow-Checker-Quiz.html" in json.dumps(dl), json.dumps(dl)[:200])
             ctx.close()
 
-            ctx, page, f = open_view("open_micro_app", {"app": "Ownership Diagram"})
+            ctx, page, f = open_view("open", {"view": "app", "app": "Ownership Diagram"})
             inner = f.frame_locator("iframe[title='Ownership Diagram']")
             expect(inner.locator("svg text", has_text="Borrower")).to_be_visible(timeout=10000)
             check("SVG micro app renders", True)
             ctx.close()
 
-            ctx, page, f = open_view("open_micro_app", {"app": "Ownership Cheat Sheet"})
+            ctx, page, f = open_view("open", {"view": "app", "app": "Ownership Cheat Sheet"})
             inner = f.frame_locator("iframe[title='Ownership Cheat Sheet']")
             expect(inner.get_by_role("table")).to_be_visible(timeout=10000)
             check("markdown micro app renders (with table)", True)
@@ -383,16 +386,16 @@ def main() -> int:
 
             # ---------------- dark theme + narrow width
             print("dark")
-            ctx, page, f = open_view("open_dashboard", theme="dark")
+            ctx, page, f = open_view("open", theme="dark")
             expect(f.get_by_role("heading", name="Your Plans")).to_be_visible()
             theme = f.locator("html").get_attribute("data-theme")
             check("host dark theme is applied", theme == "dark", str(theme))
             shot(page, "08-dashboard-dark")
             ctx.close()
-            ctx, page, f = open_view("show_board", {"plan": "LR"}, theme="dark", width=1100)
+            ctx, page, f = open_view("open", {"plan": "LR", "view": "board"}, theme="dark", width=1100)
             shot(page, "09-board-dark")
             ctx.close()
-            ctx, page, f = open_view("show_plan", {"plan": "WEB"}, width=420)
+            ctx, page, f = open_view("open", {"plan": "WEB"}, width=420)
             expect(f.get_by_role("heading", name="Portfolio Website")).to_be_visible()
             shot(page, "10-plan-narrow")
             ctx.close()
@@ -404,13 +407,13 @@ def main() -> int:
                 extra = f.locator("html").evaluate("el => el.scrollWidth - el.clientWidth")
                 check(f"{name}: no sideways scroll on a phone", extra <= 1, f"{extra}px too wide")
 
-            ctx, page, f = open_view("open_dashboard", width=390, mobile=True)
+            ctx, page, f = open_view("open", width=390, mobile=True)
             expect(f.get_by_role("heading", name="Your Plans")).to_be_visible()
             no_overflow(f, "dashboard")
             shot(page, "11-phone-dashboard")
             ctx.close()
 
-            ctx, page, f = open_view("show_plan", {"plan": "LR", "chapter": "2"}, width=390, mobile=True)
+            ctx, page, f = open_view("open", {"plan": "LR", "chapter": "2"}, width=390, mobile=True)
             expect(f.get_by_role("heading", name="Learn Rust")).to_be_visible()
             no_overflow(f, "plan")
             h = f.get_by_role("combobox", name="Status of chapter 2").filter(visible=True).bounding_box()
@@ -418,7 +421,7 @@ def main() -> int:
             shot(page, "12-phone-plan")
             ctx.close()
 
-            ctx, page, f = open_view("show_board", {"plan": "LR"}, width=390, mobile=True)
+            ctx, page, f = open_view("open", {"plan": "LR", "view": "board"}, width=390, mobile=True)
             expect(f.get_by_role("navigation", name="Columns")).to_be_visible()
             no_overflow(f, "board")
             shot(page, "13-phone-board")
@@ -431,7 +434,7 @@ def main() -> int:
             f.get_by_role("button", name="Move LR-7").tap()
             f.get_by_role("menuitem", name="Review").tap()
             page.wait_for_timeout(900)
-            board = m.tool("show_board", {"plan": "LR"})["structuredContent"]
+            board = m.tool("open", {"plan": "LR", "view": "board"})["structuredContent"]
             t = next(x for x in board["tickets"] if x["key"] == "LR-7")
             check("touch 'Move' menu moves a ticket", t["status"] == "review", t["status"])
             f.locator("[data-ticket]", has_text="Generic functions").locator("button").first.tap()
@@ -441,7 +444,7 @@ def main() -> int:
             shot(page, "14-phone-ticket")
             ctx.close()
 
-            ctx, page, f = open_view("open_micro_app", {"app": quiz_id}, width=390, mobile=True)
+            ctx, page, f = open_view("open", {"view": "app", "app": quiz_id}, width=390, mobile=True)
             inner = f.frame_locator("iframe[title='Borrow Checker Quiz']")
             inner.get_by_role("button", name="Show answer").tap()
             expect(inner.get_by_text("Clicks: 1")).to_be_visible()
@@ -449,14 +452,16 @@ def main() -> int:
             shot(page, "15-phone-micro-app")
             ctx.close()
 
-            ctx, page, f = open_view("show_library", width=390, mobile=True, theme="dark")
+            ctx, page, f = open_view("open", {"view": "apps"}, width=390, mobile=True, theme="dark")
             no_overflow(f, "library")
             shot(page, "16-phone-library-dark")
             ctx.close()
 
             browser.close()
 
-        real_errors = [e for e in console_errors if "favicon" not in e]
+        # A stateless server answers the client's optional GET event stream with 405, as the
+        # MCP spec allows. The client then works without it, so that one note is expected.
+        real_errors = [e for e in console_errors if "favicon" not in e and "405 (Method Not Allowed)" not in e]
         check("no console errors in host or widget", not real_errors, "\n    ".join(real_errors[:10]))
     except Exception as e:  # noqa: BLE001
         failures.append(f"exception: {e}")

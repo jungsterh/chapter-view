@@ -1,0 +1,29 @@
+name: Live smoke test
+
+# Runs the full Claude flow against the live server after each deploy of main.
+# Needs the repo secret CHAPTER_VIEW_URL = https://<host>/<secret-path>.
+# Without the secret, the job is skipped with a note.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: live-smoke
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CHAPTER_VIEW_URL: ${{ secrets.CHAPTER_VIEW_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when the secret is not set
+        if: env.CHAPTER_VIEW_URL == ''
+        run: echo "::notice::Set the repo secret CHAPTER_VIEW_URL to run the live smoke test."
+      - name: Wait for the deploy of this commit, then test
+        if: env.CHAPTER_VIEW_URL != ''
+        run: python3 scripts/smoke_test.py --wait-for-commit "${{ github.sha }}" --wait-seconds 900

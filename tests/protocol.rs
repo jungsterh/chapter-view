@@ -57,19 +57,24 @@ impl Drop for StdioClient {
 fn check_listing(tools: &Value) {
     let tools = tools["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    for n in ["open_dashboard", "create_plan", "show_board", "update_ticket", "save_micro_app", "open_micro_app", "ui_view"] {
-        assert!(names.contains(&n), "missing tool {n}");
+    let model: Vec<&str> = tools.iter().filter(|t| t["_meta"]["ui"]["visibility"] != json!(["app"])).map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(model, ["open", "save_plan", "update_progress", "update_tickets", "save_micro_app", "export", "find", "delete"], "8 tools for the model");
+    for n in ["ui_view", "ui_update_micro_app", "ui_backup"] {
+        assert!(names.contains(&n), "missing app-only tool {n}");
     }
-    let board = tools.iter().find(|t| t["name"] == "show_board").unwrap();
-    assert_eq!(board["_meta"]["ui"]["resourceUri"], UI_URI);
-    assert_eq!(board["_meta"]["openai/outputTemplate"], UI_URI);
-    assert_eq!(board["annotations"]["readOnlyHint"], true);
-    let dash = tools.iter().find(|t| t["name"] == "open_dashboard").unwrap();
-    assert_eq!(dash["_meta"]["openai/ui"]["entrypoints"][0]["type"], "global", "dashboard is a global entry point");
-    assert!(board["_meta"].get("openai/ui").is_none());
+    assert!(!names.contains(&"create_plan"), "old names are not listed");
+    let open = tools.iter().find(|t| t["name"] == "open").unwrap();
+    assert_eq!(open["_meta"]["ui"]["resourceUri"], UI_URI);
+    assert_eq!(open["_meta"]["openai/outputTemplate"], UI_URI);
+    assert_eq!(open["_meta"]["openai/ui"]["entrypoints"][0]["type"], "global", "open is a global entry point");
+    assert_eq!(open["annotations"]["readOnlyHint"], true);
+    assert!(open["inputSchema"]["required"].as_array().unwrap().is_empty(), "entry point: all inputs optional");
+    assert_eq!(open["inputSchema"]["properties"]["chapter"]["type"], json!(["integer", "string"]));
+    let save = tools.iter().find(|t| t["name"] == "save_plan").unwrap();
+    assert!(save["_meta"].get("openai/ui").is_none());
     let ui_view = tools.iter().find(|t| t["name"] == "ui_view").unwrap();
     assert_eq!(ui_view["_meta"]["ui"]["visibility"], json!(["app"]));
-    let del = tools.iter().find(|t| t["name"] == "delete_item").unwrap();
+    let del = tools.iter().find(|t| t["name"] == "delete").unwrap();
     assert_eq!(del["annotations"]["destructiveHint"], true);
     assert!(del.get("_meta").is_none());
 }
@@ -115,20 +120,23 @@ fn stdio_session() {
     assert!(missing.get("error").is_some());
 
     // A tool flow.
-    let r = c.tool("create_plan", json!({ "source": "## A\n- one\n- two\n## B\n- three", "title": "Stdio Plan", "createTickets": "sections" }));
+    let r = c.tool("save_plan", json!({ "source": "## A\n- one\n- two\n## B\n- three", "title": "Stdio Plan", "createTickets": "sections" }));
     assert_eq!(r["structuredContent"]["view"], "plan");
     assert_eq!(r["structuredContent"]["plan"]["key"], "SP");
-    let r = c.tool("update_ticket", json!({ "ticket": "SP-1", "status": "done" }));
+    let r = c.tool("update_tickets", json!({ "update": [{ "ticket": "SP-1", "status": "done" }] }));
     assert!(r["content"][0]["text"].as_str().unwrap().contains("is in Done"));
-    let r = c.tool("show_plan", json!({ "plan": "SP" }));
+    let r = c.tool("open", json!({ "plan": "SP" }));
     assert_eq!(r["structuredContent"]["chapters"][0]["progress"]["done"], 1);
 
     // Tool errors come back as isError results, not protocol errors.
-    let r = c.tool("show_plan", json!({ "plan": "missing" }));
+    let r = c.tool("open", json!({ "plan": "missing" }));
     assert_eq!(r["isError"], true);
     assert!(r["content"][0]["text"].as_str().unwrap().contains("No plan matches"));
-    let r = c.tool("update_ticket", json!({ "ticket": 5 }));
+    let r = c.tool("update_tickets", json!({ "update": [{ "ticket": "SP-99", "status": "done" }] }));
     assert_eq!(r["isError"], true);
+    // An old tool name still works for a chat that has an old tool list.
+    let r = c.tool("show_plan", json!({ "plan": "SP" }));
+    assert_eq!(r["structuredContent"]["view"], "plan");
 
     // Data is on disk.
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("data.json")).unwrap()).unwrap();
@@ -234,6 +242,19 @@ async fn http_session() {
     .unwrap();
     let r = parse_body(&resp.text().await.unwrap(), 3);
     assert_eq!(r["result"]["structuredContent"]["app"]["format"], "markdown");
+
+    // Stateless: after a redeploy Claude may send an old session id and no new initialize.
+    // That must still work.
+    let resp = post(
+        json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "find", "arguments": {} } }),
+        Some("stale-session-from-before-a-redeploy".into()),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(resp.status().is_success(), "stale session id must not fail: {}", resp.status());
+    let r = parse_body(&resp.text().await.unwrap(), 9);
+    assert!(r.get("result").is_some(), "tools/call without initialize: {r}");
 
     // A web page on another origin must be rejected (DNS-rebinding / CSRF protection).
     let resp = post(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list", "params": {} }), sid.clone(), Some("https://evil.example")).await.unwrap();

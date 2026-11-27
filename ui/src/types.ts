@@ -210,6 +210,8 @@ export interface PlanDetailView {
   sessions: StudySession[];
   apps: MicroAppSummary[];
   focusChapterId?: string;
+  /** Tab to open first: "chapters" (default) or "original". */
+  tab?: string;
 }
 
 export interface BoardView {

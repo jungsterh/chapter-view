@@ -1,4 +1,5 @@
-import { ArrowRightIcon, BookOpenIcon, KanbanSquareIcon, PinIcon, PlusIcon, SparklesIcon } from "lucide-react"
+import { ArrowRightIcon, BookOpenIcon, DownloadIcon, KanbanSquareIcon, PinIcon, PlusIcon, SparklesIcon } from "lucide-react"
+import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -25,7 +26,7 @@ export function DashboardScreen({ v }: { v: DashboardView }) {
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent className="flex-row justify-center">
-          <Button onClick={() => void b.ask("Help me make a study plan with chapters, then save it with chapter-view (create_plan, createTickets: sections).")}>
+          <Button onClick={() => void b.ask("Help me make a study plan with chapters, then save it with chapter-view (save_plan with createTickets: sections).")}>
             <SparklesIcon aria-hidden="true" /> Create a Study Plan
           </Button>
           <Button variant="outline" onClick={() => void b.ask("Help me make a project plan with milestones, then save it with chapter-view as a project with tickets.")}>
@@ -45,9 +46,14 @@ export function DashboardScreen({ v }: { v: DashboardView }) {
             {v.plans.length} {v.plans.length === 1 ? "plan" : "plans"} · {v.recentApps.length} recent micro {v.recentApps.length === 1 ? "app" : "apps"}
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => void b.ask("Help me make a new plan and save it with chapter-view.")}>
-          <PlusIcon aria-hidden="true" /> New Plan
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="ghost" onClick={() => void downloadBackup(b)}>
+            <DownloadIcon aria-hidden="true" /> Download Backup
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void b.ask("Help me make a new plan and save it with chapter-view.")}>
+            <PlusIcon aria-hidden="true" /> New Plan
+          </Button>
+        </div>
       </div>
 
       {v.plans.length > 0 && (
@@ -151,4 +157,19 @@ export function DashboardScreen({ v }: { v: DashboardView }) {
       )}
     </div>
   )
+}
+
+/** Download all data (including micro app sources) as one JSON file, through the host. */
+async function downloadBackup(b: ReturnType<typeof useBridge>) {
+  try {
+    const data = await b.call<unknown>("ui_backup", {})
+    const day = new Date().toISOString().slice(0, 10)
+    const r = await b.app.downloadFile({
+      contents: [{ type: "resource", resource: { uri: `file:///chapter-view-backup-${day}.json`, mimeType: "application/json", text: JSON.stringify(data, null, 2) } }],
+    })
+    if ((r as { isError?: boolean }).isError) throw new Error("denied")
+    toast.success("Backup ready")
+  } catch {
+    toast.error("The host did not allow the download. Ask Claude: “export all my chapter-view data”.")
+  }
 }

@@ -60,6 +60,10 @@ async fn main() -> Result<()> {
     let host = arg("host").or_else(|| std::env::var("HOST").ok()).unwrap_or_else(|| "127.0.0.1".into());
 
     let mut config = StreamableHttpServerConfig::default();
+    // Stateless: no MCP session to lose when the server restarts or redeploys.
+    // Each request stands alone; all state is in the data file.
+    config.legacy_session_mode = false;
+    config.json_response = true;
     // DNS-rebinding protection: when bound to localhost only local Host headers
     // are accepted. Tunnels (ngrok, cloudflared) send the public host name, so
     // add it to CHAPTER_VIEW_ALLOWED_HOSTS, or bind to 0.0.0.0.
@@ -83,7 +87,9 @@ async fn main() -> Result<()> {
 
     let mcp_store = store.clone();
     let service = StreamableHttpService::new(move || Ok(ChapterView::new(mcp_store.clone())), Arc::new(LocalSessionManager::default()), config);
-    let health = format!(r#"{{"ok":true,"name":"{SERVER_NAME}","version":"{SERVER_VERSION}"}}"#);
+    // Railway sets RAILWAY_GIT_COMMIT_SHA; the smoke test waits for the new commit here.
+    let commit = std::env::var("RAILWAY_GIT_COMMIT_SHA").or_else(|_| std::env::var("CHAPTER_VIEW_COMMIT")).unwrap_or_else(|_| "unknown".into());
+    let health = serde_json::json!({ "ok": true, "name": SERVER_NAME, "version": SERVER_VERSION, "commit": commit }).to_string();
     let mut mcp_path = arg("mcp-path").or_else(|| std::env::var("CHAPTER_VIEW_MCP_PATH").ok()).unwrap_or_else(|| "/mcp".into());
     if !mcp_path.starts_with('/') {
         mcp_path.insert(0, '/');

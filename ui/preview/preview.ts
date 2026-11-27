@@ -76,7 +76,7 @@ const bridge = new AppBridge(
   { hostContext: { ...context(), displayMode, availableDisplayModes: ["inline", "fullscreen"] } },
 )
 
-const MUTATING = new Set(["update_chapter", "update_ticket", "create_tickets", "log_study_session", "delete_item", "ui_update_micro_app"])
+const MUTATING = new Set(["update_progress", "update_tickets", "delete", "ui_update_micro_app", "update_chapter", "update_ticket", "create_tickets", "log_study_session", "delete_item"])
 bridge.oncalltool = async (p) => {
   const r = engine.call(p.name, (p.arguments ?? {}) as Record<string, unknown>)
   if (MUTATING.has(p.name) && !r.isError) save(engine.db)

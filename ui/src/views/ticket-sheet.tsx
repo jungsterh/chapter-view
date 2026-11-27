@@ -62,10 +62,10 @@ export function TicketSheet({ open, onOpenChange, ticket, board }: { open: boole
     let ok: boolean
     if (isNew) {
       ok = await b.mutate(
-        "create_tickets",
+        "update_tickets",
         {
           plan: plan.id,
-          tickets: [
+          create: [
             {
               title: title.trim(),
               description,
@@ -83,18 +83,22 @@ export function TicketSheet({ open, onOpenChange, ticket, board }: { open: boole
       )
     } else {
       ok = await b.mutate(
-        "update_ticket",
+        "update_tickets",
         {
-          ticket: ticket.key,
-          title: title.trim(),
-          description,
-          ...(status !== ticket.status && { status }),
-          type,
-          priority,
-          chapter: chapter === NONE ? null : chapter,
-          points: pts,
-          labels: labelList,
-          due: due || null,
+          update: [
+            {
+              ticket: ticket.key,
+              title: title.trim(),
+              description,
+              ...(status !== ticket.status && { status }),
+              type,
+              priority,
+              chapter: chapter === NONE ? null : chapter,
+              points: pts,
+              labels: labelList,
+              due: due || null,
+            },
+          ],
         },
         `${ticket.key} saved`,
       )
@@ -273,7 +277,7 @@ export function TicketSheet({ open, onOpenChange, ticket, board }: { open: boole
                   <AlertDialogAction
                     className="bg-destructive hover:bg-destructive/90 text-white"
                     onClick={async () => {
-                      if (await b.mutate("delete_item", { kind: "ticket", ref: ticket.key }, `${ticket.key} deleted`)) onOpenChange(false)
+                      if (await b.mutate("delete", { kind: "ticket", ref: ticket.key }, `${ticket.key} deleted`)) onOpenChange(false)
                     }}
                   >
                     Delete Ticket

@@ -29,11 +29,11 @@ pub const UI_HTML: &str = include_str!("../assets/chapter-view-ui.html");
 pub const INSTRUCTIONS: &str = "chapter-view keeps the user's study plans, project plans, Jira-like ticket boards and chat-generated micro apps.
 
 Use it like this:
-- When the user shares or asks for a study plan or project plan, save it with create_plan. Give the full plan text as `source` so the original plan stays available. Use createTickets=\"sections\" when the user wants to track each topic as a ticket.
-- When you make an interactive micro app, HTML page, React component, SVG, Mermaid diagram or useful markdown in the chat, offer to save it with save_micro_app and link it to the plan and chapter it belongs to. To change a saved micro app, call get_micro_app_source, then save_micro_app with `app` set, which adds a new version.
-- Use update_chapter and update_ticket to record progress. Use log_study_session for time spent.
-- Use open_dashboard, show_plan, show_board, show_library and open_micro_app to show the interactive views. Each view lets the user go to the others.
-- Plans have short keys (for example RUST). Tickets have keys like RUST-4. Chapters can be referenced by number (1 = first chapter), id or title.";
+- When the user shares or asks for a study plan or project plan, save it with save_plan. Give the full plan text as `source` so the original plan stays available. Use createTickets=\"sections\" when the user wants to track each topic as a ticket.
+- When you make an interactive micro app, HTML page, React component, SVG, Mermaid diagram or useful markdown in the chat, offer to save it with save_micro_app and link it to the plan and chapter it belongs to. To change a saved micro app, read it with export (what=app), then save_micro_app with `app` set, which adds a new version.
+- Record progress with update_progress (chapters, sections, study time) and update_tickets (create, change or move tickets; many in one call).
+- Show screens with open. find lists plans or searches. export gives text or a backup.
+- Plans have short keys (for example RUST). Tickets have keys like RUST-4. Chapters and sections can be given by number (1 = first), id or title.";
 
 fn ui_html() -> String {
     // Development override: serve a UI file from disk without rebuilding the binary.
@@ -57,7 +57,7 @@ fn resource_ui_meta() -> Value {
 
 /// Tools that people can open without asking Claude (Claude lists them on the Artifacts
 /// page, where they can be pinned to the sidebar). Needs a remote or custom connector.
-const ENTRY_POINT_TOOLS: &[&str] = &["open_dashboard"];
+const ENTRY_POINT_TOOLS: &[&str] = &["open"];
 
 // ------------------------------------------------------------------ tool definitions
 
@@ -73,7 +73,7 @@ fn plan_ref() -> Value {
     s("Plan key (for example RUST), id or title.")
 }
 fn chapter_ref() -> Value {
-    s("Chapter number (1 = first), id or title.")
+    json!({ "type": ["integer", "string"], "description": "Chapter number (1 = first), id or title." })
 }
 fn str_list(desc: &str) -> Value {
     json!({ "type": "array", "items": { "type": "string" }, "description": desc })
@@ -113,68 +113,72 @@ struct ToolDef {
     destructive: bool,
 }
 
+fn ref_list(desc: &str) -> Value {
+    json!({ "type": "array", "items": { "type": ["integer", "string"] }, "description": desc })
+}
+
+fn ticket_fields() -> Value {
+    json!({
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "type": { "type": "string", "enum": TICKET_TYPES },
+        "priority": { "type": "string", "enum": PRIORITIES },
+        "status": s("Column name or id, for example \"In Progress\" or \"done\"."),
+        "chapter": { "type": ["integer", "string", "null"], "description": "Chapter number (1 = first), id or title. null unlinks it." },
+        "points": { "type": ["number", "null"] },
+        "labels": str_list(""),
+        "due": { "type": ["string", "null"], "description": "Due date, YYYY-MM-DD." }
+    })
+}
+
+/// The tools that Claude sees. Older tool names still work (see `call`), but are not listed.
 fn tool_defs() -> Vec<ToolDef> {
     let t = |name, title, description, schema, ui, read_only| ToolDef { name, title, description, schema, ui, app_only: false, read_only, destructive: false };
+    let mut ticket_new = ticket_fields();
+    ticket_new.as_object_mut().unwrap().remove("chapter");
+    ticket_new["chapter"] = json!({ "type": ["integer", "string"], "description": "Chapter number (1 = first), id or title to link the ticket to." });
+    let mut ticket_upd = ticket_fields();
+    ticket_upd["ticket"] = s("Ticket key, for example RUST-4.");
+    ticket_upd["position"] = json!({ "type": "integer", "minimum": 0, "description": "Position in the column, 0 = top." });
     vec![
         t(
-            "open_dashboard",
-            "chapter-view dashboard",
-            "Show all study and project plans with progress, recent micro apps and recent activity. All inputs are optional.",
-            obj(json!({ "includeArchived": { "type": "boolean" } }), &[]),
-            Some(("Opening dashboard…", "Dashboard ready")),
-            true,
-        ),
-        t(
-            "show_plan",
-            "Show plan",
-            "Show one plan with its chapter layout, section checklists, linked tickets and micro apps, and the original plan text.",
-            obj(json!({ "plan": plan_ref(), "chapter": s("Chapter to open and scroll to: number (1 = first), id or title.") }), &["plan"]),
-            Some(("Opening plan…", "Plan ready")),
-            true,
-        ),
-        t(
-            "show_board",
-            "Show ticket board",
-            "Show the Jira-like board of a plan. Tickets can be dragged between columns. Without `plan`, shows the most recently changed plan.",
-            obj(json!({ "plan": plan_ref(), "filter": s("Text, label, type, priority or chapter to filter tickets.") }), &[]),
-            Some(("Opening board…", "Board ready")),
-            true,
-        ),
-        t(
-            "show_library",
-            "Show micro app library",
-            "Show the saved micro apps (HTML, React, SVG, Mermaid, markdown, JSON) as a gallery.",
-            obj(
-                json!({ "plan": plan_ref(), "query": { "type": "string" }, "format": { "type": "string", "enum": APP_FORMATS }, "tag": { "type": "string" } }),
-                &[],
-            ),
-            Some(("Opening library…", "Library ready")),
-            true,
-        ),
-        t(
-            "open_micro_app",
-            "Open micro app",
-            "Render a saved micro app so the user can use it again.",
-            obj(json!({ "app": s("Micro app id or title."), "version": { "type": "integer", "description": "Default: latest." } }), &["app"]),
-            Some(("Opening micro app…", "Micro app ready")),
-            true,
-        ),
-        t(
-            "create_plan",
-            "Create plan",
-            "Save a study plan or project plan. Give `source` (the full plan as markdown, an indented outline or JSON; the text is kept unchanged as the original plan) or a `chapters` list. Markdown headings become chapters; sub-headings, list items and checkboxes become sections.",
+            "open",
+            "chapter-view",
+            "Show a chapter-view screen to the user. All inputs are optional. With no input: the list of plans. With plan: that plan's chapters. view picks the screen: plans, chapters, board, apps, original (the plan text as first saved) or app (one saved micro app).",
             obj(
                 json!({
-                    "title": s("Default: the first heading of the source."),
+                    "view": { "type": "string", "enum": ["plans", "chapters", "board", "apps", "original", "app"] },
+                    "plan": plan_ref(),
+                    "chapter": chapter_ref(),
+                    "filter": s("Board only: text, label, type, priority or chapter to filter tickets."),
+                    "query": s("Apps only: search text."),
+                    "app": s("Micro app id or title (view app)."),
+                    "version": { "type": "integer", "description": "Micro app version. Default: latest." }
+                }),
+                &[],
+            ),
+            Some(("Opening chapter-view…", "chapter-view ready")),
+            true,
+        ),
+        t(
+            "save_plan",
+            "Save plan",
+            "Create a plan, or change one when plan is given. To create: give source (the full plan as markdown, an indented outline or JSON; kept unchanged as the original) or chapters. Markdown headings become chapters; sub-headings, list items and checkboxes become sections. To change: give plan plus only the fields to change.",
+            obj(
+                json!({
+                    "plan": s("Existing plan key, id or title. Leave out to create a new plan."),
+                    "title": s("Create: default is the first heading of the source."),
                     "kind": { "type": "string", "enum": ["study", "project"], "description": "Default: study." },
                     "description": { "type": "string" },
-                    "source": { "type": "string" },
-                    "format": { "type": "string", "enum": ["markdown", "outline", "json"], "description": "Format of `source`. Default: detected." },
-                    "chapters": { "type": "array", "items": draft_chapter_schema() },
-                    "key": s("Short plan key, 2-8 letters. Default: made from the title."),
+                    "source": s("Create only: the plan text."),
+                    "format": { "type": "string", "enum": ["markdown", "outline", "json"], "description": "Format of source. Default: detected." },
+                    "chapters": { "type": "array", "items": draft_chapter_schema(), "description": "Create: the chapters. Change: chapters to add at the end." },
+                    "key": s("Create only: short plan key, 2-8 letters. Default: made from the title."),
                     "tags": str_list(""),
-                    "createTickets": { "type": "string", "enum": ["none", "chapters", "sections"], "description": "Also make board tickets: one per chapter or one per section. Default: none." },
-                    "columns": { "type": "array", "items": column_schema(), "description": "Board columns. Default: Backlog, To Do, In Progress, Review, Done." }
+                    "createTickets": { "type": "string", "enum": ["none", "chapters", "sections"], "description": "Create only: also make board tickets, one per chapter or one per section. Default: none." },
+                    "columns": { "type": "array", "items": column_schema(), "description": "Board columns. On change, tickets in removed columns move to the first column." },
+                    "reorder": ref_list("Change only: chapter numbers, ids or titles in the new order."),
+                    "archived": { "type": "boolean" }
                 }),
                 &[],
             ),
@@ -182,122 +186,41 @@ fn tool_defs() -> Vec<ToolDef> {
             false,
         ),
         t(
-            "list_plans",
-            "List plans",
-            "List plans with keys and progress (text only, no UI).",
-            obj(json!({ "includeArchived": { "type": "boolean" } }), &[]),
-            None,
-            true,
-        ),
-        t(
-            "update_plan",
-            "Update plan",
-            "Change plan details, add chapters, reorder chapters, archive a plan, or set the board columns.",
-            obj(
-                json!({
-                    "plan": plan_ref(),
-                    "title": { "type": "string" },
-                    "description": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["study", "project"] },
-                    "tags": str_list(""),
-                    "archived": { "type": "boolean" },
-                    "addChapters": { "type": "array", "items": draft_chapter_schema() },
-                    "reorder": str_list("Chapter refs in the new order. Chapters not listed go after them."),
-                    "columns": { "type": "array", "items": column_schema(), "description": "New board columns. Tickets in removed columns move to the first column." }
-                }),
-                &["plan"],
-            ),
-            None,
-            false,
-        ),
-        t(
-            "export_plan",
-            "Export plan",
-            "Get a plan as text: `original` gives the plan text exactly as it was first saved; `markdown` gives the current layout with progress, tickets and notes; `json` gives all data.",
-            obj(
-                json!({ "plan": plan_ref(), "format": { "type": "string", "enum": ["original", "markdown", "json"], "description": "Default: markdown." } }),
-                &["plan"],
-            ),
-            None,
-            true,
-        ),
-        t(
-            "update_chapter",
-            "Update chapter",
-            "Record progress on a chapter: set status, tick or untick sections, add sections, notes or resources. Sections linked to tickets move those tickets too.",
+            "update_progress",
+            "Update progress",
+            "Record progress on a plan: set a chapter's status, tick or untick sections, add sections, notes or resources, and log study time. Ticking a section also moves its ticket, if it has one.",
             obj(
                 json!({
                     "plan": plan_ref(),
                     "chapter": chapter_ref(),
-                    "status": { "type": "string", "enum": CHAPTER_STATUSES },
-                    "completeSections": str_list("Section numbers (1 = first), ids or titles to mark done."),
-                    "reopenSections": str_list("Section numbers, ids or titles to mark not done."),
-                    "addSections": str_list(""),
-                    "title": { "type": "string" },
-                    "summary": { "type": "string" },
-                    "notes": s("Replace the notes."),
-                    "appendNote": s("Add to the notes."),
-                    "addResources": { "type": "array", "items": { "type": "object", "properties": { "title": { "type": "string" }, "url": { "type": "string" } }, "required": ["title"] } }
+                    "status": { "type": "string", "enum": CHAPTER_STATUSES, "description": "Chapter status." },
+                    "completeSections": ref_list("Section numbers in the chapter (1 = first), ids or titles to mark done."),
+                    "reopenSections": ref_list("Section numbers, ids or titles to mark not done."),
+                    "addSections": str_list("New section titles."),
+                    "title": s("New chapter title."),
+                    "summary": s("New chapter summary."),
+                    "notes": s("Replace the chapter notes."),
+                    "appendNote": s("Add to the chapter notes."),
+                    "addResources": { "type": "array", "items": { "type": "object", "properties": { "title": { "type": "string" }, "url": { "type": "string" } }, "required": ["title"] } },
+                    "minutes": { "type": "number", "exclusiveMinimum": 0, "description": "Study time to log, on the chapter if given, else on the plan." },
+                    "timeNote": s("Note for the logged time.")
                 }),
-                &["plan", "chapter"],
+                &["plan"],
             ),
             None,
             false,
         ),
         t(
-            "log_study_session",
-            "Log study session",
-            "Record time spent on a plan or chapter.",
-            obj(
-                json!({ "plan": plan_ref(), "chapter": chapter_ref(), "minutes": { "type": "number", "exclusiveMinimum": 0 }, "note": { "type": "string" } }),
-                &["plan", "minutes"],
-            ),
-            None,
-            false,
-        ),
-        t(
-            "create_tickets",
-            "Create tickets",
-            "Add one or more tickets to a plan's board.",
+            "update_tickets",
+            "Update tickets",
+            "Create tickets on a plan's board, and change or move existing tickets, in one call. Moving a ticket made from a chapter section also ticks or unticks that section.",
             obj(
                 json!({
-                    "plan": plan_ref(),
-                    "tickets": { "type": "array", "minItems": 1, "items": { "type": "object", "properties": {
-                        "title": { "type": "string" },
-                        "description": { "type": "string" },
-                        "type": { "type": "string", "enum": TICKET_TYPES },
-                        "priority": { "type": "string", "enum": PRIORITIES },
-                        "status": s("Column name or id. Default: To Do."),
-                        "chapter": s("Chapter number, id or title to link the ticket to."),
-                        "points": { "type": "number" },
-                        "labels": str_list(""),
-                        "due": s("Due date, YYYY-MM-DD.")
-                    }, "required": ["title"] } }
+                    "plan": s("Plan key, id or title. Needed for create."),
+                    "create": { "type": "array", "items": { "type": "object", "properties": ticket_new, "required": ["title"] }, "description": "New tickets. Default column: To Do." },
+                    "update": { "type": "array", "items": { "type": "object", "properties": ticket_upd, "required": ["ticket"] }, "description": "Changes to existing tickets. Give only the fields to change." }
                 }),
-                &["plan", "tickets"],
-            ),
-            None,
-            false,
-        ),
-        t(
-            "update_ticket",
-            "Update ticket",
-            "Change a ticket or move it to another column. Moving a ticket made from a chapter section also ticks or unticks that section.",
-            obj(
-                json!({
-                    "ticket": s("Ticket key, for example RUST-4."),
-                    "status": s("Column name or id to move to."),
-                    "position": { "type": "integer", "minimum": 0, "description": "Position in the column, 0 = top." },
-                    "title": { "type": "string" },
-                    "description": { "type": "string" },
-                    "type": { "type": "string", "enum": TICKET_TYPES },
-                    "priority": { "type": "string", "enum": PRIORITIES },
-                    "chapter": { "type": ["string", "null"], "description": "Chapter ref, or null to unlink." },
-                    "points": { "type": ["number", "null"] },
-                    "labels": str_list(""),
-                    "due": { "type": ["string", "null"], "description": "YYYY-MM-DD, or null to clear." }
-                }),
-                &["ticket"],
+                &[],
             ),
             None,
             false,
@@ -305,7 +228,7 @@ fn tool_defs() -> Vec<ToolDef> {
         t(
             "save_micro_app",
             "Save micro app",
-            "Save an interactive micro app or other generated output from the chat so it is not lost. Formats: html (full page or fragment), react (one component file with a default export; React and Tailwind load from a CDN), svg, mermaid, markdown, json. Give `app` to save a new version of an existing micro app.",
+            "Save an interactive micro app or other generated output from the chat so it is not lost. Formats: html (full page or fragment), react (one component file with a default export; React and Tailwind load from a CDN), svg, mermaid, markdown, json. Give app to save a new version of an existing micro app.",
             obj(
                 json!({
                     "content": s("The full source."),
@@ -326,27 +249,40 @@ fn tool_defs() -> Vec<ToolDef> {
             false,
         ),
         t(
-            "get_micro_app_source",
-            "Get micro app source",
-            "Return the source of a saved micro app so you can read or change it.",
-            obj(json!({ "app": s("Micro app id or title."), "version": { "type": "integer" } }), &["app"]),
+            "export",
+            "Export",
+            "Get data as text. what=plan: a plan as markdown (current layout and progress), original (the plan text as first saved) or json. what=app: the source of a saved micro app, to read or change it. what=all: a backup of all data as JSON (micro app sources left out unless includeAppSource).",
+            obj(
+                json!({
+                    "what": { "type": "string", "enum": ["plan", "app", "all"], "description": "Default: app if app is given, plan if plan is given, else all." },
+                    "plan": plan_ref(),
+                    "format": { "type": "string", "enum": ["markdown", "original", "json"], "description": "what=plan only. Default: markdown." },
+                    "app": s("Micro app id or title."),
+                    "version": { "type": "integer" },
+                    "includeAppSource": { "type": "boolean", "description": "what=all only. Default: false." }
+                }),
+                &[],
+            ),
             None,
             true,
         ),
         t(
-            "search",
-            "Search",
-            "Search plans, chapters, sections, tickets and micro apps.",
-            obj(json!({ "query": { "type": "string" }, "limit": { "type": "integer", "minimum": 1, "maximum": 100 } }), &["query"]),
+            "find",
+            "Find",
+            "Without query: list all plans with keys and progress. With query: search plans, chapters, sections, tickets and micro apps.",
+            obj(
+                json!({ "query": { "type": "string" }, "includeArchived": { "type": "boolean" }, "limit": { "type": "integer", "minimum": 1, "maximum": 100 } }),
+                &[],
+            ),
             None,
             true,
         ),
         ToolDef {
-            name: "delete_item",
-            title: "Delete item",
+            name: "delete",
+            title: "Delete",
             description: "Delete a plan (with its tickets), a chapter, a ticket or a micro app. Ask the user before you use this.",
             schema: obj(
-                json!({ "kind": { "type": "string", "enum": ["plan", "chapter", "ticket", "micro_app"] }, "ref": s("Key, id or title of the item."), "plan": s("Plan ref. Needed when kind is chapter.") }),
+                json!({ "kind": { "type": "string", "enum": ["plan", "chapter", "ticket", "micro_app"] }, "ref": { "type": ["integer", "string"], "description": "Key, id, title, or chapter number." }, "plan": s("Plan ref. Needed when kind is chapter.") }),
                 &["kind", "ref"],
             ),
             ui: None,
@@ -354,43 +290,62 @@ fn tool_defs() -> Vec<ToolDef> {
             read_only: false,
             destructive: true,
         },
-        ToolDef {
-            name: "ui_view",
-            title: "Load view (UI)",
-            description: "Used by the chapter-view UI to load a view.",
-            schema: obj(
+        app_tool(
+            "ui_view",
+            "Load view (UI)",
+            "Used by the chapter-view UI to load a view.",
+            obj(
                 json!({
                     "view": { "type": "string", "enum": ["dashboard", "plan", "board", "library", "app"] },
-                    "plan": { "type": "string" }, "chapter": { "type": "string" }, "filter": { "type": "string" },
+                    "plan": { "type": "string" }, "chapter": { "type": ["integer", "string"] }, "filter": { "type": "string" },
                     "query": { "type": "string" }, "format": { "type": "string", "enum": APP_FORMATS },
-                    "app": { "type": "string" }, "version": { "type": "integer" }
+                    "app": { "type": "string" }, "version": { "type": "integer" }, "tab": { "type": "string" }
                 }),
                 &["view"],
             ),
-            ui: Some(("", "")),
-            app_only: true,
-            read_only: true,
-            destructive: false,
-        },
-        ToolDef {
-            name: "ui_update_micro_app",
-            title: "Update micro app details (UI)",
-            description: "Used by the chapter-view UI to pin, rename, tag or relink a micro app.",
-            schema: obj(
+            true,
+        ),
+        app_tool(
+            "ui_update_micro_app",
+            "Update micro app details (UI)",
+            "Used by the chapter-view UI to pin, rename, tag or relink a micro app.",
+            obj(
                 json!({
                     "app": { "type": "string" }, "title": { "type": "string" }, "description": { "type": "string" },
                     "tags": str_list(""), "pinned": { "type": "boolean" },
-                    "plan": { "type": ["string", "null"] }, "chapter": { "type": ["string", "null"] }
+                    "plan": { "type": ["string", "null"] }, "chapter": { "type": ["integer", "string", "null"] }
                 }),
                 &["app"],
             ),
-            ui: Some(("", "")),
-            app_only: true,
-            read_only: false,
-            destructive: false,
-        },
+            false,
+        ),
+        app_tool("ui_backup", "Backup (UI)", "Used by the chapter-view UI to download a full backup.", obj(json!({}), &[]), true),
     ]
 }
+
+fn app_tool(name: &'static str, title: &'static str, description: &'static str, schema: Value, read_only: bool) -> ToolDef {
+    ToolDef { name, title, description, schema, ui: Some(("", "")), app_only: true, read_only, destructive: false }
+}
+
+/// Tool names from before the tool merge. They still work, so a chat with an old tool list keeps working.
+const LEGACY_TOOLS: &[&str] = &[
+    "open_dashboard",
+    "show_plan",
+    "show_board",
+    "show_library",
+    "open_micro_app",
+    "create_plan",
+    "list_plans",
+    "update_plan",
+    "export_plan",
+    "update_chapter",
+    "log_study_session",
+    "create_tickets",
+    "update_ticket",
+    "get_micro_app_source",
+    "search",
+    "delete_item",
+];
 
 fn to_tool(d: &ToolDef) -> Tool {
     let mut meta = Map::new();
@@ -506,7 +461,7 @@ struct SearchArg {
 #[derive(Deserialize)]
 struct DeleteArg {
     kind: svc::DeleteKind,
-    #[serde(rename = "ref")]
+    #[serde(rename = "ref", deserialize_with = "svc::de_ref")]
     r: String,
     plan: Option<String>,
 }
@@ -515,7 +470,9 @@ struct DeleteArg {
 struct ViewArg {
     view: String,
     plan: Option<String>,
+    #[serde(default, deserialize_with = "svc::de_opt_ref")]
     chapter: Option<String>,
+    tab: Option<String>,
     filter: Option<String>,
     query: Option<String>,
     format: Option<crate::model::MicroAppFormat>,
@@ -523,9 +480,241 @@ struct ViewArg {
     version: Option<u32>,
 }
 
+#[derive(Deserialize, Default)]
+struct OpenArg {
+    view: Option<String>,
+    plan: Option<String>,
+    #[serde(default, deserialize_with = "svc::de_opt_ref")]
+    chapter: Option<String>,
+    filter: Option<String>,
+    query: Option<String>,
+    app: Option<String>,
+    version: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct TicketsBatch {
+    plan: Option<String>,
+    #[serde(default)]
+    create: Vec<svc::TicketInput>,
+    #[serde(default)]
+    update: Vec<Value>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ExportArg2 {
+    what: Option<String>,
+    plan: Option<String>,
+    format: Option<String>,
+    app: Option<String>,
+    version: Option<u32>,
+    #[serde(default)]
+    include_app_source: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct FindArg {
+    query: Option<String>,
+    #[serde(default)]
+    include_archived: bool,
+    limit: Option<usize>,
+}
+
+fn text_of(r: &CallToolResult) -> String {
+    serde_json::to_value(r).ok().and_then(|v| v["content"][0]["text"].as_str().map(str::to_string)).unwrap_or_default()
+}
+
+fn present(o: &Map<String, Value>, k: &str) -> bool {
+    o.get(k).is_some_and(|v| !v.is_null())
+}
+
+fn open_view(db: &crate::model::Database, x: &OpenArg) -> svc::Result<View> {
+    let default = if x.app.is_some() {
+        "app"
+    } else if x.plan.is_some() {
+        "chapters"
+    } else {
+        "plans"
+    };
+    let view = x.view.as_deref().unwrap_or(default);
+    match view {
+        "plans" | "dashboard" => Ok(views::dashboard_view(db, false)),
+        "chapters" | "plan" | "original" => {
+            let pid = match &x.plan {
+                Some(p) => db.plans[svc::find_plan(db, p)?].id.clone(),
+                None => views::latest_plan_id(db).ok_or_else(|| Error::User("No plans yet. Create one with save_plan.".into()))?,
+            };
+            let pi = svc::find_plan(db, &pid)?;
+            let focus = x.chapter.as_deref().map(|c| svc::find_chapter(&db.plans[pi], c).map(|ci| db.plans[pi].chapters[ci].id.clone())).transpose()?;
+            let mut v = views::plan_view(db, &pid, focus)?;
+            if view == "original" {
+                if let View::Plan { tab, .. } = &mut v {
+                    *tab = Some("original".into());
+                }
+            }
+            Ok(v)
+        }
+        "board" => views::board_view(db, x.plan.as_deref(), x.filter.as_deref()),
+        "apps" | "library" => views::library_view(db, &views::LibraryFilter { plan: x.plan.clone(), query: x.query.clone(), format: None, tag: None }),
+        "app" => match &x.app {
+            Some(app) => views::micro_app_view(db, app, x.version, false),
+            None => svc::user("Give app (id or title) to open a micro app."),
+        },
+        other => svc::user(format!("Unknown view \"{other}\". Use plans, chapters, board, apps, original or app.")),
+    }
+}
+
+/// All data as JSON, for backups. Micro app sources are left out unless asked for.
+pub fn backup_json(db: &crate::model::Database, include_app_source: bool) -> Value {
+    let mut data = serde_json::to_value(db).unwrap_or(Value::Null);
+    if !include_app_source {
+        if let Some(apps) = data.get_mut("apps").and_then(|a| a.as_array_mut()) {
+            for a in apps {
+                if let Some(vs) = a.get_mut("versions").and_then(|v| v.as_array_mut()) {
+                    for v in vs {
+                        if let Some(o) = v.as_object_mut() {
+                            o.remove("content");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    json!({ "app": SERVER_NAME, "version": SERVER_VERSION, "exportedAt": svc::now(), "includesAppSource": include_app_source, "data": data })
+}
+
 /// Run one tool. Separate from the MCP handler so tests can call it directly.
 pub fn call(store: &Store, name: &str, a: &Value) -> svc::Result<CallToolResult> {
     match name {
+        // ---------------- current tools
+        "open" => {
+            let x: OpenArg = args(a)?;
+            ok_view("", store.read(|db| open_view(db, &x))?)
+        }
+        "save_plan" => {
+            let o = a.as_object().cloned().unwrap_or_default();
+            if !present(&o, "plan") {
+                return call(store, "create_plan", a);
+            }
+            for k in ["source", "key", "createTickets", "format"] {
+                if present(&o, k) {
+                    return svc::user(format!("{k} can only be given when you create a plan. To change an existing plan, leave {k} out."));
+                }
+            }
+            let mut o = o;
+            if let Some(ch) = o.remove("chapters") {
+                o.insert("addChapters".into(), ch);
+            }
+            let (p, moved) = svc::update_plan(store, args(&Value::Object(o))?)?;
+            let first = p.columns.first().map(|c| c.name.clone()).unwrap_or_default();
+            let msg = format!(
+                "Updated plan {} \"{}\". Chapters: {}. Columns: {}.{}",
+                p.key,
+                p.title,
+                p.chapters.len(),
+                p.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", "),
+                if moved > 0 { format!(" {moved} ticket(s) moved to {first}.") } else { String::new() }
+            );
+            ok_view(&msg, store.read(|db| views::plan_view(db, &p.id, None))?)
+        }
+        "update_progress" => {
+            let o = a.as_object().cloned().unwrap_or_default();
+            let chapter_fields = ["status", "completeSections", "reopenSections", "addSections", "title", "summary", "notes", "appendNote", "addResources"];
+            let has_chapter_fields = chapter_fields.iter().any(|k| present(&o, k));
+            let has_minutes = present(&o, "minutes");
+            if !has_chapter_fields && !has_minutes {
+                return svc::user("Nothing to update. Give chapter with status or sections to change, or minutes to log time.");
+            }
+            if has_chapter_fields && !present(&o, "chapter") {
+                return svc::user("Give chapter (number, id or title) to change a chapter.");
+            }
+            if has_minutes && !o["minutes"].as_f64().is_some_and(|m| m > 0.0) {
+                return svc::user("minutes must be a number more than 0.");
+            }
+            let mut parts = vec![];
+            if has_chapter_fields {
+                parts.push(text_of(&call(store, "update_chapter", a)?));
+            }
+            if has_minutes {
+                let session = json!({ "plan": o.get("plan"), "chapter": o.get("chapter"), "minutes": o.get("minutes"), "note": o.get("timeNote") });
+                parts.push(text_of(&call(store, "log_study_session", &session)?));
+            }
+            ok(parts.join("\n"))
+        }
+        "update_tickets" => {
+            let x: TicketsBatch = args(a)?;
+            if x.create.is_empty() && x.update.is_empty() {
+                return svc::user("Give create (new tickets), update (changes to tickets), or both.");
+            }
+            let mut lines = vec![];
+            let mut tickets = vec![];
+            if !x.create.is_empty() {
+                let Some(plan) = &x.plan else { return svc::user("Give plan to create tickets.") };
+                let (p, made) = svc::create_tickets(store, plan, x.create)?;
+                let col = |id: &str| p.columns.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_else(|| id.into());
+                lines.push(format!("Created {} ticket(s) on {}:", made.len(), p.key));
+                lines.extend(made.iter().map(|t| format!("- {} [{}] {}", t.key, col(&t.status), t.title)));
+                tickets.extend(made.into_iter().map(|t| serde_json::to_value(t).unwrap_or(Value::Null)));
+            }
+            let mut failed = 0;
+            for u in &x.update {
+                match call(store, "update_ticket", u) {
+                    Ok(r) => {
+                        lines.push(text_of(&r));
+                        if let Some(t) = serde_json::to_value(&r).ok().and_then(|v| v["structuredContent"].get("ticket").cloned()) {
+                            tickets.push(t);
+                        }
+                    }
+                    Err(e) => {
+                        failed += 1;
+                        let key = u.get("ticket").and_then(|k| k.as_str()).unwrap_or("?");
+                        lines.push(format!("Not changed: {key}: {e}"));
+                    }
+                }
+            }
+            if failed > 0 && tickets.is_empty() {
+                return svc::user(lines.join("\n"));
+            }
+            ok_with(lines.join("\n"), json!({ "tickets": tickets }))
+        }
+        "export" => {
+            let x: ExportArg2 = args(a)?;
+            let default = if x.app.is_some() {
+                "app"
+            } else if x.plan.is_some() {
+                "plan"
+            } else {
+                "all"
+            };
+            match x.what.as_deref().unwrap_or(default) {
+                "plan" => {
+                    let Some(plan) = &x.plan else { return svc::user("Give plan to export a plan.") };
+                    call(store, "export_plan", &json!({ "plan": plan, "format": x.format }))
+                }
+                "app" => {
+                    let Some(app) = &x.app else { return svc::user("Give app (id or title) to export a micro app.") };
+                    call(store, "get_micro_app_source", &json!({ "app": app, "version": x.version }))
+                }
+                "all" => {
+                    let v = store.read(|db| backup_json(db, x.include_app_source));
+                    ok(serde_json::to_string_pretty(&v).map_err(anyhow::Error::from)?)
+                }
+                other => svc::user(format!("Unknown what \"{other}\". Use plan, app or all.")),
+            }
+        }
+        "find" => {
+            let x: FindArg = args(a)?;
+            match x.query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+                Some(q) => call(store, "search", &json!({ "query": q, "limit": x.limit })),
+                None => call(store, "list_plans", &json!({ "includeArchived": x.include_archived })),
+            }
+        }
+        "delete" => call(store, "delete_item", a),
+        "ui_backup" => ok_with("Backup ready.", store.read(|db| backup_json(db, true))),
+
+        // ---------------- older tool names (still accepted, not listed)
         "open_dashboard" => {
             let x: ArchivedArg = args(a)?;
             ok_view("", store.read(|db| views::dashboard_view(db, x.include_archived)))
@@ -675,7 +864,11 @@ pub fn call(store: &Store, name: &str, a: &Value) -> svc::Result<CallToolResult>
                         let pi = svc::find_plan(db, p)?;
                         let focus =
                             x.chapter.as_deref().map(|c| svc::find_chapter(&db.plans[pi], c).map(|ci| db.plans[pi].chapters[ci].id.clone())).transpose()?;
-                        views::plan_view(db, &db.plans[pi].id, focus)?
+                        let mut v = views::plan_view(db, &db.plans[pi].id, focus)?;
+                        if let View::Plan { tab, .. } = &mut v {
+                            tab.clone_from(&x.tab);
+                        }
+                        v
                     }
                     "board" => views::board_view(db, x.plan.as_deref(), x.filter.as_deref())?,
                     "library" => views::library_view(db, &views::LibraryFilter { plan: x.plan.clone(), query: x.query.clone(), format: x.format, tag: None })?,
@@ -694,6 +887,26 @@ pub fn call(store: &Store, name: &str, a: &Value) -> svc::Result<CallToolResult>
             ok_with(format!("Updated micro app \"{}\".", a.title), summary)
         }
         other => svc::user(format!("Unknown tool \"{other}\".")),
+    }
+}
+
+// ------------------------------------------------------------------ logging
+
+/// One log line per tool call. It holds the tool name, the result, the time and
+/// the names of the arguments. It never holds argument values or user content:
+/// text in quotes in an error message is replaced with "…".
+pub fn log_line(name: &str, args: &Value, outcome: &svc::Result<CallToolResult>, took: std::time::Duration) -> String {
+    use std::sync::LazyLock;
+    static QUOTED: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#""[^"]*""#).unwrap());
+    let keys = args.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>().join(",")).unwrap_or_default();
+    let ms = took.as_millis();
+    match outcome {
+        Ok(_) => format!("[chapter-view] tool={name} ok {ms}ms args=[{keys}]"),
+        Err(e) => {
+            let kind = if matches!(e, Error::Internal(_)) { "internal" } else { "user" };
+            let msg = QUOTED.replace_all(&e.to_string(), "\"…\"").replace('\n', " ");
+            format!("[chapter-view] tool={name} error={kind} {ms}ms args=[{keys}] msg={msg}")
+        }
     }
 }
 
@@ -735,18 +948,16 @@ impl ServerHandler for ChapterView {
     }
 
     async fn call_tool(&self, request: CallToolRequestParams, _context: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
-        if !self.tools.iter().any(|t| t.name == request.name) {
+        if !self.tools.iter().any(|t| t.name == request.name) && !LEGACY_TOOLS.contains(&request.name.as_ref()) {
             return Err(ErrorData::invalid_params(format!("Unknown tool: {}", request.name), None));
         }
         let a = Value::Object(request.arguments.unwrap_or_default());
-        let res = match call(&self.store, &request.name, &a) {
+        let started = std::time::Instant::now();
+        let outcome = call(&self.store, &request.name, &a);
+        eprintln!("{}", log_line(&request.name, &a, &outcome, started.elapsed()));
+        let res = match outcome {
             Ok(r) => r,
-            Err(e) => {
-                if let Error::Internal(err) = &e {
-                    eprintln!("[chapter-view] {} failed: {err:#}", request.name);
-                }
-                tool_result(e.to_string(), None, true)
-            }
+            Err(e) => tool_result(e.to_string(), None, true),
         };
         Ok(res.into())
     }

@@ -72,7 +72,7 @@ export function BoardScreen({ v }: { v: BoardView }) {
     const ranked = new Map(lane.map((x, i) => [x.id, i]))
     setTickets((all) => all.map((x) => (x.id === t.id ? { ...x, status: col.id, rank: ranked.get(x.id)! } : ranked.has(x.id) ? { ...x, rank: ranked.get(x.id)! } : x)))
     setAnnounce(`${t.key} moved to ${col.name}, position ${pos + 1}.`)
-    await b.mutate("update_ticket", { ticket: t.key, status: col.id, position: pos })
+    await b.mutate("update_tickets", { update: [{ ticket: t.key, status: col.id, position: pos }] })
   }
 
   const onDragOver = (e: DragEvent<HTMLDivElement>, col: string) => {
@@ -408,7 +408,7 @@ function QuickAdd({ plan, col }: { plan: string; col: BoardColumn }) {
         const title = input.current?.value.trim()
         if (!title) return
         setSaving(true)
-        const ok = await b.mutate("create_tickets", { plan, tickets: [{ title, status: col.id }] })
+        const ok = await b.mutate("update_tickets", { plan, create: [{ title, status: col.id }] })
         setSaving(false)
         if (ok && input.current) input.current.value = ""
       }}

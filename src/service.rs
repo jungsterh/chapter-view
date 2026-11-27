@@ -49,6 +49,40 @@ where
     Option::<T>::deserialize(d).map(Some)
 }
 
+/// A reference to a chapter or section: the schema allows a number (1 = first) or text.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RefValue {
+    Num(i64),
+    Text(String),
+}
+
+impl RefValue {
+    fn into_string(self) -> String {
+        match self {
+            Self::Num(n) => n.to_string(),
+            Self::Text(s) => s,
+        }
+    }
+}
+
+pub fn de_ref<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
+    RefValue::deserialize(d).map(RefValue::into_string)
+}
+
+pub fn de_opt_ref<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<String>, D::Error> {
+    Option::<RefValue>::deserialize(d).map(|o| o.map(RefValue::into_string))
+}
+
+pub fn de_refs<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
+    Option::<Vec<RefValue>>::deserialize(d).map(|o| o.unwrap_or_default().into_iter().map(RefValue::into_string).collect())
+}
+
+/// Like `double_option`, for a chapter reference: missing, null, a number or text.
+pub fn de_double_opt_ref<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::<RefValue>::deserialize(d).map(|o| Some(o.map(RefValue::into_string)))
+}
+
 // ---------------------------------------------------------------- helpers
 
 pub fn now() -> String {
@@ -428,7 +462,7 @@ pub struct UpdatePlanInput {
     pub archived: Option<bool>,
     #[serde(default)]
     pub add_chapters: Vec<DraftChapter>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_refs")]
     pub reorder: Vec<String>,
     #[serde(default)]
     pub columns: Vec<ColumnInput>,
@@ -514,15 +548,16 @@ pub fn update_plan(store: &Store, input: UpdatePlanInput) -> Result<(Plan, usize
 #[serde(rename_all = "camelCase")]
 pub struct UpdateChapterInput {
     pub plan: String,
+    #[serde(deserialize_with = "de_ref")]
     pub chapter: String,
     pub title: Option<String>,
     pub summary: Option<String>,
     pub status: Option<ChapterStatus>,
     pub notes: Option<String>,
     pub append_note: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_refs")]
     pub complete_sections: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "de_refs")]
     pub reopen_sections: Vec<String>,
     #[serde(default)]
     pub add_sections: Vec<String>,
@@ -654,6 +689,7 @@ pub struct TicketInput {
     pub ticket_type: Option<TicketType>,
     pub priority: Option<TicketPriority>,
     pub status: Option<String>,
+    #[serde(default, deserialize_with = "de_opt_ref")]
     pub chapter: Option<String>,
     pub points: Option<f64>,
     #[serde(default)]
@@ -746,7 +782,7 @@ pub struct UpdateTicketInput {
     #[serde(rename = "type")]
     pub ticket_type: Option<TicketType>,
     pub priority: Option<TicketPriority>,
-    #[serde(default, deserialize_with = "double_option")]
+    #[serde(default, deserialize_with = "de_double_opt_ref")]
     pub chapter: Option<Option<String>>,
     #[serde(default, deserialize_with = "double_option")]
     pub points: Option<Option<f64>>,
@@ -853,6 +889,7 @@ pub struct SaveAppInput {
     pub description: Option<String>,
     pub format: Option<MicroAppFormat>,
     pub plan: Option<String>,
+    #[serde(default, deserialize_with = "de_opt_ref")]
     pub chapter: Option<String>,
     pub ticket: Option<String>,
     pub tags: Option<Vec<String>>,
@@ -1027,6 +1064,7 @@ pub fn update_micro_app_meta(store: &Store, patch: AppMetaPatch) -> Result<Micro
 #[serde(rename_all = "camelCase")]
 pub struct SessionInput {
     pub plan: String,
+    #[serde(default, deserialize_with = "de_opt_ref")]
     pub chapter: Option<String>,
     pub minutes: f64,
     pub note: Option<String>,

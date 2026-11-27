@@ -329,6 +329,24 @@ export class Engine {
           return ok(this.updateTicket(a))
         case "create_tickets":
           return ok(this.createTickets(a))
+        case "update_progress": {
+          const parts: string[] = []
+          const chapterFields = ["status", "completeSections", "reopenSections", "addSections", "notes", "appendNote"]
+          if (chapterFields.some((k) => a[k] !== undefined && a[k] !== null)) parts.push(this.updateChapter({ ...a, chapter: String(a.chapter) }))
+          if (typeof a.minutes === "number") parts.push(this.call("log_study_session", { ...a, chapter: a.chapter === undefined ? undefined : String(a.chapter) }).content[0]!.text)
+          if (!parts.length) throw new UserError("Nothing to update.")
+          return ok(parts.join("\n"))
+        }
+        case "update_tickets": {
+          const parts: string[] = []
+          if (Array.isArray(a.create) && a.create.length) parts.push(this.createTickets({ plan: a.plan, tickets: a.create }))
+          for (const u of (a.update as Args[]) ?? []) parts.push(this.updateTicket(u))
+          return ok(parts.join("\n"))
+        }
+        case "delete":
+          return this.call("delete_item", a)
+        case "ui_backup":
+          return ok("Backup ready.", { app: "chapter-view", preview: true, data: this.db })
         case "log_study_session": {
           const p = this.plan(str(a, "plan")!)
           const c = str(a, "chapter") ? this.chapter(p, str(a, "chapter")!) : undefined

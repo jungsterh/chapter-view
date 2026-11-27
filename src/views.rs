@@ -128,7 +128,15 @@ pub fn plan_view(db: &Database, plan_ref: &str, focus_chapter_id: Option<String>
         sessions: recent_sessions,
         apps: by_recent.into_iter().map(|a| summarize_app(db, a)).collect(),
         focus_chapter_id,
+        tab: None,
     })
+}
+
+/// The most recently changed active plan, if any.
+pub fn latest_plan_id(db: &Database) -> Option<String> {
+    let mut live: Vec<&Plan> = db.plans.iter().filter(|p| !p.archived).collect();
+    live.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    live.first().map(|p| p.id.clone()).or_else(|| db.plans.first().map(|p| p.id.clone()))
 }
 
 pub fn board_view(db: &Database, plan_ref: Option<&str>, filter: Option<&str>) -> Result<View> {

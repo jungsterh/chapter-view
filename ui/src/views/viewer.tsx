@@ -132,7 +132,7 @@ export function ViewerScreen({ v }: { v: MicroAppView }) {
           size="sm"
           variant="ghost"
           className="ml-auto"
-          onClick={() => void b.ask(`Open my saved chapter-view micro app "${a.title}" (id ${a.id}) with get_micro_app_source and help me improve it. Save the result as a new version.`)}
+          onClick={() => void b.ask(`Open my saved chapter-view micro app "${a.title}" (id ${a.id}) with chapter-view export (what=app) and help me improve it. Save the result as a new version.`)}
         >
           <MessageSquareIcon aria-hidden="true" /> Improve With Assistant
         </Button>
