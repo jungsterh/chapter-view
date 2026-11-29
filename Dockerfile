@@ -1,6 +1,8 @@
 # chapter-view MCP server for a public host (needed for Claude mobile, claude.ai and ChatGPT).
 # Build:  docker build -t chapter-view .
-# Run:    docker run -p 3001:3001 -v chapter-view-data:/data -e CHAPTER_VIEW_MCP_PATH=/mcp-<secret> chapter-view
+# Run:    docker run -p 3001:3001 -v chapter-view-data:/data \
+#           -e CHAPTER_VIEW_AUTH_SECRET=<32+ random chars> -e CHAPTER_VIEW_USERS=owner:<password> \
+#           -e CHAPTER_VIEW_PUBLIC_URL=https://<your-domain> chapter-view
 #
 # There is no VOLUME line on purpose: Railway rejects it. Mount a volume at /data instead.
 # Railway mounts volumes as root, so set RAILWAY_RUN_UID=0 there (see README).

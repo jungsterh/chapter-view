@@ -914,13 +914,30 @@ pub fn log_line(name: &str, args: &Value, outcome: &svc::Result<CallToolResult>,
 
 #[derive(Clone)]
 pub struct ChapterView {
-    store: Arc<Store>,
+    /// The data of a server without login. `None` when each request must carry
+    /// a signed-in user ([`crate::auth::Tenant`]) with their own data.
+    store: Option<Arc<Store>>,
     tools: Arc<Vec<Tool>>,
 }
 
 impl ChapterView {
+    /// One data file for all requests (stdio, or HTTP without login).
     pub fn new(store: Arc<Store>) -> Self {
-        Self { store, tools: Arc::new(tool_defs().iter().map(to_tool).collect()) }
+        Self { store: Some(store), tools: Arc::new(tool_defs().iter().map(to_tool).collect()) }
+    }
+
+    /// HTTP with login: each request uses the data of its signed-in user.
+    pub fn per_user() -> Self {
+        Self { store: None, tools: Arc::new(tool_defs().iter().map(to_tool).collect()) }
+    }
+
+    fn store_for(&self, ctx: &RequestContext<RoleServer>) -> Result<Arc<Store>, ErrorData> {
+        let tenant = ctx.extensions.get::<http::request::Parts>().and_then(|p| p.extensions.get::<crate::auth::Tenant>());
+        match (tenant, &self.store) {
+            (Some(t), _) => Ok(t.store.clone()),
+            (None, Some(s)) => Ok(s.clone()),
+            (None, None) => Err(ErrorData::invalid_request("Sign in first.", None)),
+        }
     }
 }
 
@@ -947,13 +964,14 @@ impl ServerHandler for ChapterView {
         serde_json::from_value(json!({ "tools": *self.tools })).map_err(|e| ErrorData::internal_error(e.to_string(), None))
     }
 
-    async fn call_tool(&self, request: CallToolRequestParams, _context: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
+    async fn call_tool(&self, request: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
         if !self.tools.iter().any(|t| t.name == request.name) && !LEGACY_TOOLS.contains(&request.name.as_ref()) {
             return Err(ErrorData::invalid_params(format!("Unknown tool: {}", request.name), None));
         }
         let a = Value::Object(request.arguments.unwrap_or_default());
         let started = std::time::Instant::now();
-        let outcome = call(&self.store, &request.name, &a);
+        let store = self.store_for(&context)?;
+        let outcome = call(&store, &request.name, &a);
         eprintln!("{}", log_line(&request.name, &a, &outcome, started.elapsed()));
         let res = match outcome {
             Ok(r) => r,

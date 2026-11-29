@@ -1,8 +1,10 @@
 name: Live smoke test
 
 # Runs the full Claude flow against the live server after each deploy of main.
-# Needs the repo secret CHAPTER_VIEW_URL = https://<host>/<secret-path>.
-# Without the secret, the job is skipped with a note.
+# Needs the repo secret CHAPTER_VIEW_URL = https://<host>/<mcp-path>.
+# With login on, also CHAPTER_VIEW_SMOKE_USER and CHAPTER_VIEW_SMOKE_PASSWORD
+# (use a separate user, so the test never touches your own data).
+# Without CHAPTER_VIEW_URL, the job is skipped with a note.
 
 on:
   push:
@@ -19,6 +21,8 @@ jobs:
     timeout-minutes: 20
     env:
       CHAPTER_VIEW_URL: ${{ secrets.CHAPTER_VIEW_URL }}
+      CHAPTER_VIEW_SMOKE_USER: ${{ secrets.CHAPTER_VIEW_SMOKE_USER }}
+      CHAPTER_VIEW_SMOKE_PASSWORD: ${{ secrets.CHAPTER_VIEW_SMOKE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - name: Skip when the secret is not set

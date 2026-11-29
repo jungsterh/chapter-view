@@ -11,12 +11,16 @@
 //!                   long random path when you expose the server through a public tunnel.
 //!   --cors <list>   comma-separated browser origins allowed to call /mcp, or * (default: none,
 //!                   or $CHAPTER_VIEW_CORS_ORIGINS). Only needed for browser-based hosts/inspectors.
+//!
+//! Login (HTTP only): set CHAPTER_VIEW_AUTH_SECRET, CHAPTER_VIEW_USERS and
+//! CHAPTER_VIEW_PUBLIC_URL. See `auth.rs` and the README.
 
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use axum::Router;
 use axum::routing::get;
+use chapter_view::auth::{self, Auth, AuthConfig};
 use chapter_view::mcp::{ChapterView, SERVER_NAME, SERVER_VERSION};
 use chapter_view::store::{Store, default_data_file};
 use rmcp::ServiceExt;
@@ -85,16 +89,28 @@ async fn main() -> Result<()> {
         config.allowed_origins = origins.clone();
     }
 
-    let mcp_store = store.clone();
-    let service = StreamableHttpService::new(move || Ok(ChapterView::new(mcp_store.clone())), Arc::new(LocalSessionManager::default()), config);
-    // Railway sets RAILWAY_GIT_COMMIT_SHA; the smoke test waits for the new commit here.
-    let commit = std::env::var("RAILWAY_GIT_COMMIT_SHA").or_else(|_| std::env::var("CHAPTER_VIEW_COMMIT")).unwrap_or_else(|_| "unknown".into());
-    let health = serde_json::json!({ "ok": true, "name": SERVER_NAME, "version": SERVER_VERSION, "commit": commit }).to_string();
     let mut mcp_path = arg("mcp-path").or_else(|| std::env::var("CHAPTER_VIEW_MCP_PATH").ok()).unwrap_or_else(|| "/mcp".into());
     if !mcp_path.starts_with('/') {
         mcp_path.insert(0, '/');
     }
-    let mut app = Router::new().nest_service(&mcp_path, service).route("/health", get(move || async move { ([("content-type", "application/json")], health) }));
+    let login = AuthConfig::from_env(&mcp_path, &data)?.map(Auth::new).transpose()?.map(Arc::new);
+
+    let mcp_store = store.clone();
+    let per_user = login.is_some();
+    let service = StreamableHttpService::new(
+        move || Ok(if per_user { ChapterView::per_user() } else { ChapterView::new(mcp_store.clone()) }),
+        Arc::new(LocalSessionManager::default()),
+        config,
+    );
+    // Railway sets RAILWAY_GIT_COMMIT_SHA; the smoke test waits for the new commit here.
+    let commit = std::env::var("RAILWAY_GIT_COMMIT_SHA").or_else(|_| std::env::var("CHAPTER_VIEW_COMMIT")).unwrap_or_else(|_| "unknown".into());
+    let health = serde_json::json!({ "ok": true, "name": SERVER_NAME, "version": SERVER_VERSION, "commit": commit, "login": per_user }).to_string();
+    let mcp = Router::new().nest_service(&mcp_path, service);
+    let mut app = match &login {
+        Some(a) => mcp.layer(axum::middleware::from_fn_with_state(a.clone(), auth::require_bearer)).merge(auth::routes(a.clone())),
+        None => mcp,
+    }
+    .route("/health", get(move || async move { ([("content-type", "application/json")], health) }));
     if !cors.trim().is_empty() {
         use tower_http::cors::{AllowOrigin, Any, CorsLayer};
         let origin = if cors.trim() == "*" { AllowOrigin::any() } else { AllowOrigin::list(cors.split(',').filter_map(|o| o.trim().parse().ok())) };
@@ -106,6 +122,13 @@ async fn main() -> Result<()> {
     // Do not print a secret path in full: hosting platforms keep logs.
     let shown_path = if mcp_path == "/mcp" { mcp_path.clone() } else { format!("{}…", mcp_path.chars().take(8).collect::<String>()) };
     eprintln!("[{SERVER_NAME}] ready on http://{}{shown_path} · data {}", listener.local_addr()?, data.display());
+    match &login {
+        Some(a) => eprintln!("[{SERVER_NAME}] login on · {} user(s)", a.users().count()),
+        None if host != "127.0.0.1" && host != "localhost" => eprintln!(
+            "[{SERVER_NAME}] warning: login is off. Anyone with the URL can read and change the data. Set CHAPTER_VIEW_AUTH_SECRET and CHAPTER_VIEW_USERS."
+        ),
+        None => {}
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
