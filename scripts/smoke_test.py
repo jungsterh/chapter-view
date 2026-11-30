@@ -10,6 +10,11 @@ Usage:
   CHAPTER_VIEW_URL=https://<host>/<secret-path> python3 scripts/smoke_test.py
   CHAPTER_VIEW_URL=... python3 scripts/smoke_test.py --wait-for-commit <sha>   # wait for a deploy first
 
+When the server has login on, also set CHAPTER_VIEW_SMOKE_USER and
+CHAPTER_VIEW_SMOKE_PASSWORD. The script then signs in with OAuth (the same
+steps as Claude) before the test. Use a separate user for this, so the test
+plan never goes into your own data.
+
 Needs only the Python standard library.
 """
 
@@ -25,9 +30,53 @@ import urllib.request
 EXPECTED_TOOLS = ["open", "save_plan", "update_progress", "update_tickets", "save_micro_app", "export", "find", "delete"]
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def sign_in(mcp_url: str, user: str, password: str) -> str:
+    """OAuth 2.1 with dynamic registration and PKCE, as Claude does it. Returns an access token."""
+    import base64
+    import hashlib
+    import secrets
+
+    try:
+        urllib.request.urlopen(urllib.request.Request(mcp_url, data=b"{}", method="POST", headers={"content-type": "application/json"}), timeout=30)
+        raise SystemExit("the server answered without login; unset CHAPTER_VIEW_SMOKE_USER")
+    except urllib.error.HTTPError as e:
+        challenge = e.headers.get("www-authenticate", "")
+        if e.code != 401 or "resource_metadata=" not in challenge:
+            raise SystemExit(f"expected 401 with resource_metadata, got {e.code}")
+    prm_url = challenge.split('resource_metadata="', 1)[1].split('"', 1)[0]
+    get = lambda u: json.loads(urllib.request.urlopen(u, timeout=30).read().decode())
+    prm = get(prm_url)
+    asm = get(prm["authorization_servers"][0].rstrip("/") + "/.well-known/oauth-authorization-server")
+    redirect = "http://127.0.0.1/callback"
+    reg = urllib.request.Request(asm["registration_endpoint"], data=json.dumps({"client_name": "smoke-test", "redirect_uris": [redirect]}).encode(), headers={"content-type": "application/json"})
+    client_id = json.loads(urllib.request.urlopen(reg, timeout=30).read().decode())["client_id"]
+    verifier = secrets.token_urlsafe(48)
+    code_challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    form = urllib.parse.urlencode({"response_type": "code", "client_id": client_id, "redirect_uri": redirect, "code_challenge": code_challenge, "code_challenge_method": "S256", "state": "smoke", "resource": prm["resource"], "username": user, "password": password}).encode()
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        opener.open(urllib.request.Request(asm["authorization_endpoint"], data=form, headers={"content-type": "application/x-www-form-urlencoded"}), timeout=30)
+        raise SystemExit("sign-in did not redirect (wrong user name or password?)")
+    except urllib.error.HTTPError as e:
+        if e.code not in (302, 303):
+            raise SystemExit(f"sign-in failed with HTTP {e.code} (wrong user name or password?)")
+        location = e.headers["location"]
+    code = urllib.parse.parse_qs(urllib.parse.urlparse(location).query)["code"][0]
+    body = urllib.parse.urlencode({"grant_type": "authorization_code", "code": code, "redirect_uri": redirect, "client_id": client_id, "code_verifier": verifier}).encode()
+    tok = json.loads(urllib.request.urlopen(urllib.request.Request(asm["token_endpoint"], data=body, headers={"content-type": "application/x-www-form-urlencoded"}), timeout=30).read().decode())
+    print("signed in with OAuth")
+    return tok["access_token"]
+
+
 class Client:
-    def __init__(self, url: str):
+    def __init__(self, url: str, token: str | None = None):
         self.url = url
+        self.token = token
         self.n = 0
         self.sid = None
 
@@ -44,6 +93,8 @@ class Client:
         req.add_header("mcp-protocol-version", "2025-06-18")
         if self.sid:
             req.add_header("mcp-session-id", self.sid)
+        if self.token:
+            req.add_header("authorization", f"Bearer {self.token}")
         with urllib.request.urlopen(req, timeout=30) as resp:
             self.sid = resp.headers.get("mcp-session-id") or self.sid
             text = resp.read().decode()
@@ -107,7 +158,9 @@ def main() -> int:
         if not ok:
             fails.append(name)
 
-    c = Client(url)
+    user = os.environ.get("CHAPTER_VIEW_SMOKE_USER", "").strip()
+    token = sign_in(url, user, os.environ.get("CHAPTER_VIEW_SMOKE_PASSWORD", "")) if user else None
+    c = Client(url, token)
     init = c.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {"extensions": {"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}}}, "clientInfo": {"name": "smoke-test", "version": "1"}})
     check("initialize", init.get("result", {}).get("serverInfo", {}).get("name") == "chapter-view", str(init)[:200])
     c.rpc("notifications/initialized", notify=True)

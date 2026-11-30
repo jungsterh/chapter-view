@@ -82,7 +82,7 @@ ChatGPT connects to MCP servers over HTTPS, so the server must have a public URL
    ```
 3. In ChatGPT, turn on developer mode and add a connector with the URL `https://your-name.trycloudflare.com/mcp-<secret>`. See the [Apps SDK docs](https://developers.openai.com/apps-sdk) for the current steps.
 
-> **Warning.** HTTP mode has no user login yet. Anyone who knows the full URL can read and change your data. Use a long random `--mcp-path`, and stop the tunnel when you do not use it.
+> **Warning.** Without [login](#login-oauth), anyone who knows the full URL can read and change your data. Turn login on for any public URL. Without login, use a long random `--mcp-path`, and stop the tunnel when you do not use it.
 
 ### Claude on your phone (and claude.ai)
 
@@ -94,18 +94,38 @@ All steps work from a phone browser.
 
 1. On railway.com, choose **New Project → Deploy from GitHub repo** and pick this repository. Railway finds the `Dockerfile` by itself.
 2. Open the service, then **Variables**, and add:
-   - `CHAPTER_VIEW_MCP_PATH` = `/mcp-` followed by a long random string (this is your secret)
+   - `CHAPTER_VIEW_AUTH_SECRET` = a long random string (`openssl rand -hex 32`)
+   - `CHAPTER_VIEW_USERS` = `owner:<a long password>` (see [Login](#login-oauth))
    - `RAILWAY_RUN_UID` = `0` (Railway mounts volumes as root)
 3. Add a **volume** to the service with mount path `/data`. Without it, your data is lost when the service restarts.
 4. Add the variable `PORT` = `3001`. In **Settings → Networking**, choose **Generate Domain** with port `3001`.
 5. Optional: in **Settings → Deploy**, set the healthcheck path to `/health`.
-6. On claude.ai (web), open **Settings → Connectors → Add custom connector**, and enter `https://<your-domain>/mcp-<your-secret>`. The connector then shows in the mobile apps too.
+6. On claude.ai (web), open **Settings → Connectors → Add custom connector**, enter `https://<your-domain>/mcp`, and leave the OAuth fields empty. Select **Connect**, and sign in with your user name and password. The connector then shows in the mobile apps too.
 
 There is no `railway.json` on purpose: Railway no longer lets new services use config files.
 
-To test each deploy automatically, add the repo secret `CHAPTER_VIEW_URL` (your full connector address) in **GitHub → Settings → Secrets and variables → Actions**. The **Live smoke test** workflow then waits for Railway to run the new commit (it reads `/health`), and runs the full flow with a test plan that it deletes at the end.
+Railway gives the public domain to the server (`RAILWAY_PUBLIC_DOMAIN`), so you do not need to set `CHAPTER_VIEW_PUBLIC_URL` there.
 
-The same warning as for ChatGPT applies: there is no login yet, so keep the path secret.
+To test each deploy automatically, add these repo secrets in **GitHub → Settings → Secrets and variables → Actions**: `CHAPTER_VIEW_URL` (your connector address), and, with login on, `CHAPTER_VIEW_SMOKE_USER` and `CHAPTER_VIEW_SMOKE_PASSWORD`. Use a separate user for the test (for example `owner:…,smoke:…` in `CHAPTER_VIEW_USERS`), so the test plan never goes into your own data. The **Live smoke test** workflow then waits for Railway to run the new commit (it reads `/health`), signs in, and runs the full flow with a test plan that it deletes at the end.
+
+### Login (OAuth)
+
+For a public URL, turn login on. The server is then its own OAuth 2.1 authorization server, so you need no outside identity provider. Claude (web, Desktop, mobile, Claude Code) and ChatGPT find it by themselves: they register, open the sign-in page, and keep the tokens.
+
+| Variable | Value |
+|---|---|
+| `CHAPTER_VIEW_AUTH_SECRET` | At least 32 random characters. It signs the tokens. A new value signs everyone out. |
+| `CHAPTER_VIEW_USERS` | `name:password`, comma-separated. Names: a-z, 0-9, `-`, `_`. Passwords: 12 characters or more, no commas. |
+| `CHAPTER_VIEW_PUBLIC_URL` | The public `https://` address of the server, without a path. On Railway it comes from `RAILWAY_PUBLIC_DOMAIN`. |
+
+- **Each user has their own data.** The owner keeps the existing data file (`/data/data.json`), so turning on login loses nothing. Other users get `users/<name>.json` next to it.
+- **The owner does not change.** The owner is the first user in `CHAPTER_VIEW_USERS` at the first start with login on. The server saves that name in `auth.json`. If you later remove the owner or change the order of users, no other user gets the owner's data.
+- **The MCP address can be `/mcp` again.** With login on, the path does not need to be a secret. If you change the path, add the connector again with the new address.
+- **Tokens:** access tokens last 1 hour. Refresh tokens last 30 days and change at each use. The server keeps them as hashes in `auth.json` next to the data file, with the used sign-in codes. It writes and syncs each change to disk before it answers. Thus a redeploy does not sign you out, and a used token or code does not work again.
+- **Remove a user:** take them out of `CHAPTER_VIEW_USERS` and redeploy. Their tokens stop at once. Their data file stays.
+- After 10 wrong passwords for a user in 15 minutes, sign-in for that user stops for 15 minutes.
+
+The server stops at start with a clear message when a value is missing or too short. Login applies to HTTP mode only; stdio (Claude Desktop on your computer) needs none.
 
 ### Use it the Claude way: pinned, side panel, live
 
@@ -161,6 +181,7 @@ The dashboard has a **Download Backup** button: one JSON file with all your data
 
 - The widget and every micro app run in sandboxed iframes. Micro apps get no access to the widget, the host or your data.
 - The UI resource declares a CSP. Outside scripts can load only from `cdn.jsdelivr.net`, `unpkg.com`, `esm.sh` and `cdn.tailwindcss.com` (for React and Mermaid micro apps).
+- HTTP mode can require [login](#login-oauth) (OAuth 2.1 with PKCE, dynamic client registration, rotating refresh tokens), with separate data for each user.
 - HTTP mode checks the `Host` header (only localhost by default) and rejects browser requests from other origins, unless you allow them with `--cors`.
 - The HTTP server is stateless, so a redeploy does not break an open chat.
 - Each tool call writes one log line: tool name, result, time and the names of the arguments. It never logs your content; quoted text in error messages is replaced with "…".
@@ -169,7 +190,7 @@ The dashboard has a **Download Backup** button: one JSON file with all your data
 ## Development
 
 ```sh
-cargo test                       # unit, flow and protocol tests (stdio + HTTP)
+cargo test                       # unit, flow, protocol (stdio + HTTP) and OAuth tests
 cargo clippy --all-targets
 
 cd ui
@@ -181,7 +202,8 @@ cd ..
 pip install playwright
 python3 tests/e2e/ui_e2e.py      # headless Chrome: every view in an MCP Apps host, desktop and phone (390 px, touch), with screenshots
 python3 tests/e2e/preview_e2e.py # the stand-alone preview page on a phone
-CHAPTER_VIEW_URL=https://<host>/<secret-path> python3 scripts/smoke_test.py   # full flow against a live server
+python3 tests/e2e/oauth_e2e.py   # sign in through the login page in Chrome and return to the client
+CHAPTER_VIEW_URL=https://<host>/mcp CHAPTER_VIEW_SMOKE_USER=smoke CHAPTER_VIEW_SMOKE_PASSWORD=... python3 scripts/smoke_test.py   # full flow against a live server
 ```
 
 To try UI changes without a Rust rebuild, point the server at the built file: `CHAPTER_VIEW_UI_HTML=ui/dist/index.html`.
@@ -199,7 +221,6 @@ tests/          Rust integration tests, and tests/e2e (Python + Playwright)
 
 ## Roadmap
 
-- Login for HTTP mode (OAuth), so ChatGPT use does not depend on a secret URL.
 - Sync the data file between machines.
 - Run the preview engine from the Rust code compiled to WebAssembly, so the preview and the server share one code path.
 

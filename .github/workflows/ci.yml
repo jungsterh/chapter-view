@@ -53,6 +53,7 @@ jobs:
       - run: pip install playwright && python -m playwright install --with-deps chromium
       - run: PLAYWRIGHT_CHROME="" python tests/e2e/ui_e2e.py --shots test-results/screenshots
       - run: PLAYWRIGHT_CHROME="" python tests/e2e/preview_e2e.py
+      - run: PLAYWRIGHT_CHROME="" python tests/e2e/oauth_e2e.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
