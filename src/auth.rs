@@ -10,13 +10,16 @@
 //! - authorization code with PKCE S256, and refresh tokens that rotate on each use
 //!
 //! Users and passwords come from `CHAPTER_VIEW_USERS`. Each user has their own
-//! data file (tenant isolation). The first user is the owner and keeps the
-//! existing data file, so turning on login loses no data.
+//! data file (tenant isolation). The owner keeps the existing data file, so
+//! turning on login loses no data. The owner is the first user at the first
+//! start with login on, and that name is saved in `auth.json`: a change to the
+//! order or the list of users never gives the owner's data to someone else.
 //!
 //! Client ids, authorization codes and access tokens are signed with
-//! `CHAPTER_VIEW_AUTH_SECRET` and need no storage. Refresh tokens are kept
-//! (as SHA-256 hashes) in `auth.json` next to the data file, so a redeploy
-//! does not sign anyone out, and a used refresh token stops working.
+//! `CHAPTER_VIEW_AUTH_SECRET`. Refresh tokens (as SHA-256 hashes) and used
+//! authorization codes are kept in `auth.json` next to the data file. Each
+//! change to that file is written and synced to disk before the server
+//! answers, so a restart signs no one out and brings back no used token or code.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -123,19 +126,44 @@ struct RefreshEntry {
     exp: i64,
 }
 
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize, Default, Clone)]
 struct AuthFile {
+    /// The user who owns the main data file. Set once, at the first start with login on.
+    #[serde(default)]
+    owner: Option<String>,
+    /// SHA-256 of each live refresh token.
     #[serde(default)]
     refresh: HashMap<String, RefreshEntry>,
+    /// SHA-256 of each used authorization code id, with its expiry time.
+    #[serde(default)]
+    used_codes: HashMap<String, i64>,
 }
 
 pub struct Auth {
     cfg: AuthConfig,
+    owner: String,
     tenants: Mutex<HashMap<String, Arc<Store>>>,
     file: PathBuf,
     state: Mutex<AuthFile>,
-    used_codes: Mutex<HashMap<String, i64>>,
     failures: Mutex<HashMap<String, (u32, i64)>>,
+}
+
+/// Write `body` to `file` so that it survives a crash: temp file, fsync, rename, fsync the folder.
+fn write_durable(file: &Path, body: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = file.with_extension(format!("json.{}.tmp", std::process::id()));
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(body)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, file)?;
+    if let Some(dir) = file.parent() {
+        // Not every platform can open a folder; the rename is still atomic there.
+        if let Ok(d) = std::fs::File::open(dir) {
+            let _ = d.sync_all();
+        }
+    }
+    Ok(())
 }
 
 fn now() -> i64 {
@@ -160,11 +188,30 @@ impl Auth {
     pub fn new(cfg: AuthConfig) -> Result<Self> {
         let dir = cfg.owner_data.parent().map(Path::to_path_buf).unwrap_or_default();
         let file = dir.join("auth.json");
-        let state = match std::fs::read_to_string(&file) {
+        let mut state: AuthFile = match std::fs::read_to_string(&file) {
             Ok(s) => serde_json::from_str(&s).with_context(|| format!("cannot read {}", file.display()))?,
-            Err(_) => AuthFile::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => AuthFile::default(),
+            Err(e) => return Err(e).with_context(|| format!("cannot read {}", file.display())),
         };
-        Ok(Self { cfg, tenants: Mutex::default(), file, state: Mutex::new(state), used_codes: Mutex::default(), failures: Mutex::default() })
+        let owner = match &state.owner {
+            Some(o) => o.clone(),
+            None => {
+                let first = cfg.users.first().map(|(n, _)| n.clone()).context("no users")?;
+                state.owner = Some(first.clone());
+                std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+                write_durable(&file, serde_json::to_string_pretty(&state)?.as_bytes()).with_context(|| format!("cannot write {}", file.display()))?;
+                first
+            }
+        };
+        if !cfg.users.iter().any(|(n, _)| *n == owner) {
+            eprintln!("[chapter-view] note: the owner \"{owner}\" is not in CHAPTER_VIEW_USERS, so no one can open the main data file");
+        }
+        Ok(Self { cfg, owner, tenants: Mutex::default(), file, state: Mutex::new(state), failures: Mutex::default() })
+    }
+
+    /// The user who owns the main data file.
+    pub fn owner(&self) -> &str {
+        &self.owner
     }
 
     pub fn users(&self) -> impl Iterator<Item = &str> {
@@ -233,8 +280,7 @@ impl Auth {
         if let Some(s) = map.get(user) {
             return Ok(Tenant { user: user.to_string(), store: s.clone() });
         }
-        let owner = self.cfg.users.first().map(|(n, _)| n.as_str()) == Some(user);
-        let file = if owner {
+        let file = if user == self.owner {
             self.cfg.owner_data.clone()
         } else {
             self.cfg.owner_data.parent().map(Path::to_path_buf).unwrap_or_default().join("users").join(format!("{user}.json"))
@@ -257,24 +303,30 @@ impl Auth {
 
     // -------------------------------------------------------------- refresh tokens
 
-    fn save(&self, st: &mut AuthFile) {
+    /// Change the stored state as one step. `f` checks and changes a copy; the
+    /// copy is written and synced to disk, and only then becomes the state. If
+    /// `f` refuses or the write fails, nothing changes, in memory or on disk.
+    fn commit<T>(&self, f: impl FnOnce(&mut AuthFile) -> Result<T, Refused>) -> Result<T, Refused> {
+        let mut st = self.state.lock().unwrap();
+        let mut next = st.clone();
+        let out = f(&mut next)?;
         let t = now();
-        st.refresh.retain(|_, e| e.exp > t);
-        let tmp = self.file.with_extension("json.tmp");
-        let body = serde_json::to_string_pretty(&*st).unwrap_or_default();
-        if let Err(e) = std::fs::write(&tmp, body).and_then(|_| std::fs::rename(&tmp, &self.file)) {
+        next.refresh.retain(|_, e| e.exp > t);
+        next.used_codes.retain(|_, exp| *exp > t);
+        let body = serde_json::to_vec_pretty(&next).map_err(|_| Refused::NotSaved)?;
+        if let Err(e) = write_durable(&self.file, &body) {
             eprintln!("[chapter-view] cannot save {}: {e}", self.file.display());
+            return Err(Refused::NotSaved);
         }
+        *st = next;
+        Ok(out)
     }
 
-    fn issue_tokens(&self, sub: &str, cid: &str) -> Value {
+    /// A new access token, and a new refresh token added to `st`.
+    fn new_tokens(&self, st: &mut AuthFile, sub: &str, cid: &str) -> Value {
         let access = self.sign("access", json!({ "sub": sub, "aud": self.resource(), "scope": SCOPE, "exp": now() + ACCESS_TTL }));
         let refresh = random_token();
-        {
-            let mut st = self.state.lock().unwrap();
-            st.refresh.insert(sha256_b64(&refresh), RefreshEntry { sub: sub.into(), cid: sha256_b64(cid), exp: now() + REFRESH_TTL });
-            self.save(&mut st);
-        }
+        st.refresh.insert(sha256_b64(&refresh), RefreshEntry { sub: sub.into(), cid: sha256_b64(cid), exp: now() + REFRESH_TTL });
         json!({ "access_token": access, "token_type": "Bearer", "expires_in": ACCESS_TTL, "refresh_token": refresh, "scope": SCOPE })
     }
 
@@ -378,6 +430,23 @@ async fn authorization_server(State(a): State<Shared>) -> Response {
     .into_response()
 }
 
+/// Why a change to the stored state did not happen.
+enum Refused {
+    /// The request is not valid: `invalid_grant` with this description.
+    Grant(&'static str),
+    /// The change could not be written to disk.
+    NotSaved,
+}
+
+impl Refused {
+    fn response(self) -> Response {
+        match self {
+            Refused::Grant(why) => oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", why),
+            Refused::NotSaved => oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "The server could not save the change. Try again."),
+        }
+    }
+}
+
 fn oauth_error(status: StatusCode, error: &str, description: &str) -> Response {
     no_store((status, Json(json!({ "error": error, "error_description": description }))).into_response())
 }
@@ -440,7 +509,17 @@ pub struct AuthorizeParams {
     password: Option<String>,
 }
 
-fn page(status: StatusCode, body: String) -> Response {
+/// `scheme://host[:port]` of a URL, for a CSP source. `None` if it has none.
+fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next().filter(|h| !h.is_empty() && !h.contains(['\'', ' ', ';', ',', '"', '@']))?;
+    Some(format!("{scheme}://{host}"))
+}
+
+/// An HTML page. `return_to` is the checked redirect URI that the sign-in form
+/// may send the browser back to: Chrome applies `form-action` to the redirect
+/// after a form post, so that origin must be allowed too.
+fn page(status: StatusCode, body: String, return_to: Option<&str>) -> Response {
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>Sign in · chapter-view</title><style>\
 body{{font:16px/1.5 system-ui,-apple-system,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:Canvas;color:CanvasText}}\
@@ -454,16 +533,21 @@ button{{margin-top:20px;width:100%;font:inherit;font-weight:600;padding:10px;bor
     let h = res.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    let form_action = match return_to.and_then(origin_of) {
+        Some(o) => format!("'self' {o}"),
+        None => "'self'".into(),
+    };
+    let csp = format!("default-src 'none'; style-src 'unsafe-inline'; form-action {form_action}; frame-ancestors 'none'; base-uri 'none'");
     h.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"),
+        HeaderValue::from_str(&csp).unwrap_or(HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")),
     );
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     res
 }
 
 fn error_page(msg: &str) -> Response {
-    page(StatusCode::BAD_REQUEST, format!("<h1>Cannot sign in</h1><p class=\"err\">{}</p><p>Go back to the app and connect again.</p>", esc(msg)))
+    page(StatusCode::BAD_REQUEST, format!("<h1>Cannot sign in</h1><p class=\"err\">{}</p><p>Go back to the app and connect again.</p>", esc(msg)), None)
 }
 
 /// Check the request. `Err` is the response to send (an error page, or a redirect with an error).
@@ -541,6 +625,7 @@ fn login_form(a: &Auth, p: &AuthorizeParams, error: Option<&str>) -> Response {
             esc(host),
             esc(user)
         ),
+        Some(&p.redirect_uri),
     )
 }
 
@@ -607,15 +692,6 @@ async fn token(State(a): State<Shared>, headers: HeaderMap, body: axum::body::By
             let Some(c) = a.verify("code", &p.code) else {
                 return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "The code is not valid or has expired.");
             };
-            let jti = c["jti"].as_str().unwrap_or_default().to_string();
-            {
-                let mut used = a.used_codes.lock().unwrap();
-                let t = now();
-                used.retain(|_, exp| *exp > t);
-                if used.insert(jti, t + CODE_TTL).is_some() {
-                    return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "The code was already used.");
-                }
-            }
             if c["cid"].as_str() != Some(&sha256_b64(&p.client_id)) || c["ru"].as_str() != Some(p.redirect_uri.as_str()) {
                 return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "The code was issued to another client or redirect_uri.");
             }
@@ -626,25 +702,36 @@ async fn token(State(a): State<Shared>, headers: HeaderMap, body: axum::body::By
             if !a.users().any(|u| u == sub) {
                 return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "Unknown user.");
             }
-            no_store(Json(a.issue_tokens(sub, &p.client_id)).into_response())
+            let used = sha256_b64(c["jti"].as_str().unwrap_or_default());
+            let exp = c["exp"].as_i64().unwrap_or(now() + CODE_TTL);
+            // Mark the code used and add the refresh token in one durable write.
+            let issued = a.commit(|st| {
+                if st.used_codes.insert(used, exp).is_some() {
+                    return Err(Refused::Grant("The code was already used."));
+                }
+                Ok(a.new_tokens(st, sub, &p.client_id))
+            });
+            match issued {
+                Ok(t) => no_store(Json(t).into_response()),
+                Err(r) => r.response(),
+            }
         }
         "refresh_token" => {
             let key = sha256_b64(&p.refresh_token);
-            let entry = {
-                let mut st = a.state.lock().unwrap();
-                let e = st.refresh.remove(&key);
-                if e.is_some() {
-                    a.save(&mut st);
+            let cid = sha256_b64(&p.client_id);
+            // Take out the old token and add the new one in one durable write.
+            let issued = a.commit(|st| {
+                let bad = Refused::Grant("The refresh token is not valid.");
+                let Some(e) = st.refresh.remove(&key).filter(|e| e.exp > now()) else { return Err(bad) };
+                if e.cid != cid || !a.users().any(|u| u == e.sub) {
+                    return Err(bad);
                 }
-                e
-            };
-            let Some(e) = entry.filter(|e| e.exp > now()) else {
-                return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "The refresh token is not valid.");
-            };
-            if e.cid != sha256_b64(&p.client_id) || !a.users().any(|u| u == e.sub) {
-                return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "The refresh token is not valid.");
+                Ok(a.new_tokens(st, &e.sub, &p.client_id))
+            });
+            match issued {
+                Ok(t) => no_store(Json(t).into_response()),
+                Err(r) => r.response(),
             }
-            no_store(Json(a.issue_tokens(&e.sub, &p.client_id)).into_response())
         }
         _ => oauth_error(StatusCode::BAD_REQUEST, "unsupported_grant_type", "Use authorization_code or refresh_token."),
     }

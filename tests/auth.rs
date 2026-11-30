@@ -25,16 +25,25 @@ impl Drop for Server {
     }
 }
 
-#[allow(clippy::zombie_processes)] // killed and waited for in Drop
+const USERS: &str = "owner:correct-horse-battery,sam:another-long-password";
+/// A public URL that does not change when the server restarts on a new port.
+const PUBLIC: &str = "https://cv.test";
+
 fn start(data: &std::path::Path) -> Server {
+    start_with(data, USERS, None)
+}
+
+/// Start the server. `public`: the public URL; `None` means the local address.
+#[allow(clippy::zombie_processes)] // killed and waited for in Drop
+fn start_with(data: &std::path::Path, users: &str, public: Option<&str>) -> Server {
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let url = format!("http://127.0.0.1:{port}");
     let child = Command::new(BIN)
         .args(["--http", "--port", &port.to_string(), "--data"])
         .arg(data)
         .env("CHAPTER_VIEW_AUTH_SECRET", "test-secret-test-secret-test-secret-0123")
-        .env("CHAPTER_VIEW_USERS", "owner:correct-horse-battery,sam:another-long-password")
-        .env("CHAPTER_VIEW_PUBLIC_URL", &url)
+        .env("CHAPTER_VIEW_USERS", users)
+        .env("CHAPTER_VIEW_PUBLIC_URL", public.unwrap_or(&url))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -85,6 +94,11 @@ fn text(result: &Value) -> String {
 
 /// Register, sign in and get tokens. Returns (client_id, token response).
 async fn sign_in(http: &reqwest::Client, url: &str, user: &str, password: &str) -> (String, Value) {
+    sign_in_at(http, url, url, user, password).await
+}
+
+/// Register and sign in. Returns (client_id, code, code_verifier); the code is not used yet.
+async fn authorize(http: &reqwest::Client, url: &str, public: &str, user: &str, password: &str) -> (String, String, String) {
     let reg: Value = http
         .post(format!("{url}/oauth/register"))
         .json(&json!({ "client_name": "Claude", "redirect_uris": [CALLBACK], "token_endpoint_auth_method": "none" }))
@@ -104,7 +118,7 @@ async fn sign_in(http: &reqwest::Client, url: &str, user: &str, password: &str) 
         ("code_challenge", &challenge),
         ("code_challenge_method", "S256"),
         ("state", "xyz"),
-        ("resource", &format!("{url}/mcp")),
+        ("resource", &format!("{public}/mcp")),
         ("username", user),
         ("password", password),
     ];
@@ -113,8 +127,26 @@ async fn sign_in(http: &reqwest::Client, url: &str, user: &str, password: &str) 
     let loc = r.headers()["location"].to_str().unwrap().to_string();
     assert!(loc.starts_with(CALLBACK));
     assert_eq!(query_param(&loc, "state").as_deref(), Some("xyz"));
-    assert_eq!(query_param(&loc, "iss").as_deref(), Some(url));
+    assert_eq!(query_param(&loc, "iss").as_deref(), Some(public));
     let code = query_param(&loc, "code").unwrap();
+    (client_id, code, verifier.to_string())
+}
+
+async fn redeem(http: &reqwest::Client, url: &str, client_id: &str, code: &str, verifier: &str) -> reqwest::Response {
+    http.post(format!("{url}/oauth/token"))
+        .form(&[("grant_type", "authorization_code"), ("code", code), ("redirect_uri", CALLBACK), ("client_id", client_id), ("code_verifier", verifier)])
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn refresh(http: &reqwest::Client, url: &str, client_id: &str, token: &str) -> reqwest::Response {
+    http.post(format!("{url}/oauth/token")).form(&[("grant_type", "refresh_token"), ("refresh_token", token), ("client_id", client_id)]).send().await.unwrap()
+}
+
+async fn sign_in_at(http: &reqwest::Client, url: &str, public: &str, user: &str, password: &str) -> (String, Value) {
+    let (client_id, code, verifier) = authorize(http, url, public, user, password).await;
+    let verifier = verifier.as_str();
     let tok: Value = http
         .post(format!("{url}/oauth/token"))
         .form(&[("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", CALLBACK), ("client_id", &client_id), ("code_verifier", verifier)])
@@ -279,4 +311,87 @@ fn bad_login_settings_stop_the_server() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("CHAPTER_VIEW_AUTH_SECRET"));
+}
+
+/// The owner is fixed at the first start. A change to the list of users never
+/// gives the owner's data file to another user.
+#[tokio::test(flavor = "multi_thread")]
+async fn owner_is_fixed_when_users_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data.json");
+    let http = client();
+    let s = start_with(&data, USERS, Some(PUBLIC));
+    let (_, t) = sign_in_at(&http, &s.url, PUBLIC, "owner", "correct-horse-battery").await;
+    tool(&http, &s.url, t["access_token"].as_str().unwrap(), "save_plan", json!({ "title": "Owner Plan", "key": "OWN", "chapters": [{ "title": "One" }] }))
+        .await;
+    drop(s);
+
+    // The owner is taken out of the list: sam is now the first user, but gets only sam's own data.
+    let s = start_with(&data, "sam:another-long-password", Some(PUBLIC));
+    let (_, t) = sign_in_at(&http, &s.url, PUBLIC, "sam", "another-long-password").await;
+    let list = text(&tool(&http, &s.url, t["access_token"].as_str().unwrap(), "find", json!({})).await);
+    assert!(!list.contains("OWN"), "sam must not get the owner's data: {list}");
+    drop(s);
+
+    // A new order of users: the owner still has the main data file, sam still has none of it.
+    let s = start_with(&data, "sam:another-long-password,owner:correct-horse-battery", Some(PUBLIC));
+    let (_, t) = sign_in_at(&http, &s.url, PUBLIC, "owner", "correct-horse-battery").await;
+    assert!(text(&tool(&http, &s.url, t["access_token"].as_str().unwrap(), "find", json!({})).await).contains("OWN"));
+    let (_, t) = sign_in_at(&http, &s.url, PUBLIC, "sam", "another-long-password").await;
+    assert!(!text(&tool(&http, &s.url, t["access_token"].as_str().unwrap(), "find", json!({})).await).contains("OWN"));
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("auth.json")).unwrap()).unwrap();
+    assert_eq!(saved["owner"], "owner");
+}
+
+/// A used authorization code stays used after a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn used_code_stays_used_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data.json");
+    let http = client();
+    let s = start_with(&data, USERS, Some(PUBLIC));
+    let (cid, code, verifier) = authorize(&http, &s.url, PUBLIC, "owner", "correct-horse-battery").await;
+    assert_eq!(redeem(&http, &s.url, &cid, &code, &verifier).await.status(), 200);
+    drop(s);
+    let s = start_with(&data, USERS, Some(PUBLIC));
+    let r = redeem(&http, &s.url, &cid, &code, &verifier).await;
+    assert_eq!(r.status(), 400);
+    assert_eq!(r.json::<Value>().await.unwrap()["error"], "invalid_grant");
+}
+
+/// When the token store cannot be saved, the server says so, and nothing changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_save_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data.json");
+    let auth = dir.path().join("auth.json");
+    let http = client();
+    let s = start_with(&data, USERS, Some(PUBLIC));
+    let (cid, t) = sign_in_at(&http, &s.url, PUBLIC, "owner", "correct-horse-battery").await;
+    let old = t["refresh_token"].as_str().unwrap().to_string();
+
+    // Make the save fail: a folder (not empty) where the file must go.
+    let saved = std::fs::read(&auth).unwrap();
+    std::fs::remove_file(&auth).unwrap();
+    std::fs::create_dir(&auth).unwrap();
+    std::fs::write(auth.join("block"), b"x").unwrap();
+    let r = refresh(&http, &s.url, &cid, &old).await;
+    assert_eq!(r.status(), 500, "no new token when it cannot be saved");
+    assert_eq!(r.json::<Value>().await.unwrap()["error"], "server_error");
+    let (cid2, code, verifier) = authorize(&http, &s.url, PUBLIC, "owner", "correct-horse-battery").await;
+    assert_eq!(redeem(&http, &s.url, &cid2, &code, &verifier).await.status(), 500);
+    std::fs::remove_dir_all(&auth).unwrap();
+    std::fs::write(&auth, &saved).unwrap();
+
+    // Nothing changed: the old token still works once, and the code was not used up.
+    assert_eq!(redeem(&http, &s.url, &cid2, &code, &verifier).await.status(), 200);
+    let r = refresh(&http, &s.url, &cid, &old).await;
+    assert_eq!(r.status(), 200);
+    let new = r.json::<Value>().await.unwrap()["refresh_token"].as_str().unwrap().to_string();
+
+    // After a restart, the disk agrees: the new token works, the old one does not.
+    drop(s);
+    let s = start_with(&data, USERS, Some(PUBLIC));
+    assert_eq!(refresh(&http, &s.url, &cid, &old).await.status(), 400);
+    assert_eq!(refresh(&http, &s.url, &cid, &new).await.status(), 200);
 }

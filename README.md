@@ -118,9 +118,10 @@ For a public URL, turn login on. The server is then its own OAuth 2.1 authorizat
 | `CHAPTER_VIEW_USERS` | `name:password`, comma-separated. Names: a-z, 0-9, `-`, `_`. Passwords: 12 characters or more, no commas. |
 | `CHAPTER_VIEW_PUBLIC_URL` | The public `https://` address of the server, without a path. On Railway it comes from `RAILWAY_PUBLIC_DOMAIN`. |
 
-- **Each user has their own data.** The first user is the owner and keeps the existing data file (`/data/data.json`), so turning on login loses nothing. Other users get `users/<name>.json` next to it.
+- **Each user has their own data.** The owner keeps the existing data file (`/data/data.json`), so turning on login loses nothing. Other users get `users/<name>.json` next to it.
+- **The owner does not change.** The owner is the first user in `CHAPTER_VIEW_USERS` at the first start with login on. The server saves that name in `auth.json`. If you later remove the owner or change the order of users, no other user gets the owner's data.
 - **The MCP address can be `/mcp` again.** With login on, the path does not need to be a secret. If you change the path, add the connector again with the new address.
-- **Tokens:** access tokens last 1 hour. Refresh tokens last 30 days, change at each use, and are kept as hashes in `auth.json` next to the data file, so a redeploy does not sign you out.
+- **Tokens:** access tokens last 1 hour. Refresh tokens last 30 days and change at each use. The server keeps them as hashes in `auth.json` next to the data file, with the used sign-in codes. It writes and syncs each change to disk before it answers. Thus a redeploy does not sign you out, and a used token or code does not work again.
 - **Remove a user:** take them out of `CHAPTER_VIEW_USERS` and redeploy. Their tokens stop at once. Their data file stays.
 - After 10 wrong passwords for a user in 15 minutes, sign-in for that user stops for 15 minutes.
 
@@ -201,6 +202,7 @@ cd ..
 pip install playwright
 python3 tests/e2e/ui_e2e.py      # headless Chrome: every view in an MCP Apps host, desktop and phone (390 px, touch), with screenshots
 python3 tests/e2e/preview_e2e.py # the stand-alone preview page on a phone
+python3 tests/e2e/oauth_e2e.py   # sign in through the login page in Chrome and return to the client
 CHAPTER_VIEW_URL=https://<host>/mcp CHAPTER_VIEW_SMOKE_USER=smoke CHAPTER_VIEW_SMOKE_PASSWORD=... python3 scripts/smoke_test.py   # full flow against a live server
 ```
 
