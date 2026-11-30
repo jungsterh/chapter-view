@@ -34,27 +34,54 @@ fn start(data: &std::path::Path) -> Server {
 }
 
 /// Start the server. `public`: the public URL; `None` means the local address.
-#[allow(clippy::zombie_processes)] // killed and waited for in Drop
+///
+/// Tests run in parallel, so two servers can pick the same free port. Each
+/// start has its own id (shown by /health), and we wait for our own server to
+/// answer with it; if our server could not get the port, we try a new one.
+#[allow(clippy::zombie_processes)] // killed and waited for in Drop, or here
 fn start_with(data: &std::path::Path, users: &str, public: Option<&str>) -> Server {
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let url = format!("http://127.0.0.1:{port}");
-    let child = Command::new(BIN)
-        .args(["--http", "--port", &port.to_string(), "--data"])
-        .arg(data)
-        .env("CHAPTER_VIEW_AUTH_SECRET", "test-secret-test-secret-test-secret-0123")
-        .env("CHAPTER_VIEW_USERS", users)
-        .env("CHAPTER_VIEW_PUBLIC_URL", public.unwrap_or(&url))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    for _ in 0..100 {
-        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            return Server { child, url };
+    static STARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    for _attempt in 0..5 {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let url = format!("http://127.0.0.1:{port}");
+        let id = format!("test-{}-{}", std::process::id(), STARTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+        let mut child = Command::new(BIN)
+            .args(["--http", "--port", &port.to_string(), "--data"])
+            .arg(data)
+            .env("CHAPTER_VIEW_AUTH_SECRET", "test-secret-test-secret-test-secret-0123")
+            .env("CHAPTER_VIEW_USERS", users)
+            .env("CHAPTER_VIEW_PUBLIC_URL", public.unwrap_or(&url))
+            .env("CHAPTER_VIEW_COMMIT", &id)
+            .env_remove("RAILWAY_GIT_COMMIT_SHA")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        for _ in 0..200 {
+            if child.try_wait().unwrap().is_some() {
+                break; // It could not start (for example, the port was taken). Try again.
+            }
+            if health_id(port).as_deref() == Some(id.as_str()) {
+                return Server { child, url };
+            }
+            std::thread::sleep(Duration::from_millis(25));
         }
-        std::thread::sleep(Duration::from_millis(50));
+        let _ = child.kill();
+        let _ = child.wait();
     }
     panic!("server did not start");
+}
+
+/// The `commit` field of GET /health on this port, if a server answers.
+fn health_id(port: u16) -> Option<String> {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    s.write_all(b"GET /health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").ok()?;
+    let mut out = String::new();
+    s.read_to_string(&mut out).ok()?;
+    let body = out.split_once("\r\n\r\n")?.1;
+    serde_json::from_str::<Value>(body).ok()?["commit"].as_str().map(String::from)
 }
 
 fn client() -> reqwest::Client {
