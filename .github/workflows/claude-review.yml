@@ -10,7 +10,8 @@ name: Claude answers PR reviews
 # Triggers:
 #   - a review from Codex (chatgpt-codex-connector[bot]), always
 #   - a human review that requests changes or mentions @claude
-#   - a PR comment that mentions @claude
+#   - a PR comment that mentions @claude, from the owner, a member or a collaborator
+# Never for PRs from forks: the first step stops the job before any checkout.
 #
 # Needs:
 #   - the Claude GitHub App on this repo (https://github.com/apps/claude)
@@ -43,6 +44,7 @@ jobs:
         github.event_name == 'issue_comment' &&
         github.event.issue.pull_request &&
         github.event.comment.user.login != 'claude[bot]' &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
         contains(github.event.comment.body, '@claude')
       )
     runs-on: ubuntu-latest
@@ -54,9 +56,26 @@ jobs:
       id-token: write
       actions: read
     steps:
+      # Before any checkout or cache step: stop for a PR from a fork. A fork's
+      # files (for example .cargo/config.toml) could run code with this job's
+      # write token. The issue_comment event does not say where the PR comes
+      # from, so ask the API.
+      - name: Stop for pull requests from forks
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          head_repo=$(gh api "repos/$REPO/pulls/$PR" --jq '.head.repo.full_name // ""')
+          if [ "$head_repo" != "$REPO" ]; then
+            echo "::error::PR #$PR comes from another repository ($head_repo). Claude does not run on fork PRs."
+            exit 1
+          fi
+          echo "ref=$(gh api "repos/$REPO/pulls/$PR" --jq .head.ref)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.ref || format('refs/pull/{0}/head', github.event.issue.number) }}
+          ref: ${{ steps.pr.outputs.ref }}
           fetch-depth: 20
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -82,10 +101,9 @@ jobs:
             3. For VALID items: make the smallest correct fix on the PR branch, add or update a
                test that fails without the fix, then run:
                  cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-               Commit with a clear message (one commit per finding is fine) and push to the PR
-               branch. If HEAD is detached, use `git push origin HEAD:<headRefName>` (from
-               `gh pr view --json headRefName`). Never force-push. Never edit .github/workflows
-               or secrets.
+               Commit with a clear message (one commit per finding is fine) and `git push`
+               to the PR branch (it is checked out). Never force-push. Never edit
+               .github/workflows or secrets.
             4. Reply in each thread (gh api .../pulls/comments/<id>/replies) with the decision,
                the reason, and the commit SHA if you changed code. For feedback that is not in
                a thread, post one PR comment that lists each item and its decision.
