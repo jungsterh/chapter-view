@@ -99,7 +99,9 @@ jobs:
                  higher than the gain. Say why in one or two sentences.
                - NEEDS THE OWNER: a product decision or a large change. Do not change code.
             3. For VALID items: make the smallest correct fix on the PR branch, add or update a
-               test that fails without the fix, then run:
+               test that fails without the fix. Keep code comments minimal: add a comment only
+               when the reason for the code is not clear from the code itself (one short line,
+               no restating what the code does, no history like "fixed per review"). Then run:
                  cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
                Commit with a clear message (one commit per finding is fine) and `git push`
                to the PR branch (it is checked out). Never force-push. Never edit
