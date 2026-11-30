@@ -48,7 +48,8 @@ def main() -> int:
                 time.sleep(0.05)
         with sync_playwright() as pw:
             chrome = os.environ.get("PLAYWRIGHT_CHROME", shutil.which("google-chrome") or "")
-            b = pw.chromium.launch(**({"executable_path": chrome} if chrome else {}), args=["--no-proxy-server", "--no-sandbox"])
+            # claude.ai goes to a closed local port: the test sends nothing to the real site.
+            b = pw.chromium.launch(**({"executable_path": chrome} if chrome else {}), args=["--no-proxy-server", "--no-sandbox", "--host-resolver-rules=MAP claude.ai 127.0.0.1"])
             for callback in CALLBACKS:
                 reg = urllib.request.Request(f"{url}/oauth/register", data=json.dumps({"client_name": "Claude", "redirect_uris": [callback]}).encode(), headers={"content-type": "application/json"})
                 client_id = json.loads(urllib.request.urlopen(reg).read())["client_id"]
@@ -57,23 +58,18 @@ def main() -> int:
                 page = ctx.new_page()
                 violations: list[str] = []
                 page.on("console", lambda m: "Content Security Policy" in m.text and violations.append(m.text))
+                # The browser starts a request to the callback only if CSP lets the redirect go.
+                # (Playwright cannot route a request that comes from a redirect, so watch for it.)
                 arrived: list[str] = []
-                origin = callback.split("/", 3)[:3]
-
-                def back_at_client(route, request):
-                    arrived.append(request.url)
-                    route.fulfill(status=200, content_type="text/html", body="<p>back at the client</p>")
-
-                # Answer the callback here, so the test needs no network and no client.
-                ctx.route("/".join(origin) + "/**", back_at_client)
+                page.on("request", lambda r: r.url.startswith(callback) and arrived.append(r.url))
                 page.goto(f"{url}/oauth/authorize?{q}")
                 page.fill("#u", "owner")
                 page.fill("#p", "correct-horse-battery")
                 page.click("button[type=submit]")
-                try:
-                    page.wait_for_url(callback + "?**", timeout=5000, wait_until="commit")
-                except Exception:
-                    pass
+                for _ in range(50):
+                    if arrived:
+                        break
+                    page.wait_for_timeout(100)
                 got = arrived[0] if arrived else page.url
                 params = urllib.parse.parse_qs(urllib.parse.urlparse(got).query)
                 check(f"sign-in returns to {callback}", got.startswith(callback) and "code" in params and params.get("state") == ["st"], f"stayed on {page.url}; {violations[:1]}")
