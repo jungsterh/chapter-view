@@ -49,6 +49,8 @@ const REFRESH_TTL: i64 = 30 * 24 * 60 * 60;
 const CODE_TTL: i64 = 120;
 const MAX_FAILURES: u32 = 10;
 const FAILURE_WINDOW: i64 = 15 * 60;
+/// The shared failure count for names that are not configured users. Not a valid user name.
+const UNKNOWN_USER: &str = "*";
 
 /// The signed-in user of an MCP request, with their own data. The auth
 /// middleware puts it in the request extensions; tool calls read it there.
@@ -337,19 +339,32 @@ impl Auth {
         Some(c["redirect_uris"].as_array()?.iter().filter_map(|u| u.as_str().map(String::from)).collect())
     }
 
+    /// The key for counting failed sign-ins. Each configured user has their own
+    /// count; all other names share one, so the map never holds more entries
+    /// than there are users, plus one, whatever names a caller sends.
+    fn failure_key(&self, user: &str) -> String {
+        match self.users().find(|u| *u == user) {
+            Some(u) => u.to_string(),
+            None => UNKNOWN_USER.to_string(),
+        }
+    }
+
     fn failed_too_often(&self, user: &str) -> bool {
         let f = self.failures.lock().unwrap();
-        matches!(f.get(user), Some((n, since)) if *n >= MAX_FAILURES && now() - since < FAILURE_WINDOW)
+        matches!(f.get(&self.failure_key(user)), Some((n, since)) if *n >= MAX_FAILURES && now() - since < FAILURE_WINDOW)
     }
 
     fn note_failure(&self, user: &str) {
+        let key = self.failure_key(user);
         let mut f = self.failures.lock().unwrap();
         let t = now();
-        let e = f.entry(user.to_string()).or_insert((0, t));
-        if t - e.1 >= FAILURE_WINDOW {
-            *e = (0, t);
-        }
+        f.retain(|_, (_, since)| t - *since < FAILURE_WINDOW);
+        let e = f.entry(key).or_insert((0, t));
         e.0 += 1;
+    }
+
+    fn clear_failures(&self, user: &str) {
+        self.failures.lock().unwrap().remove(&self.failure_key(user));
     }
 }
 
@@ -613,7 +628,8 @@ fn login_form(a: &Auth, p: &AuthorizeParams, error: Option<&str>) -> Response {
     }
     let warn = if is_loopback(&p.redirect_uri) { "<p class=\"err\">This app runs on your own computer. Continue only if you started it.</p>" } else { "" };
     let err = error.map(|e| format!("<p class=\"err\" role=\"alert\">{}</p>", esc(e))).unwrap_or_default();
-    let user = p.username.as_deref().unwrap_or("");
+    // Show back at most a user name's worth of what was typed.
+    let user: String = p.username.as_deref().unwrap_or("").chars().take(64).collect();
     let status = if error.is_some() { StatusCode::UNAUTHORIZED } else { StatusCode::OK };
     page(
         status,
@@ -623,7 +639,7 @@ fn login_form(a: &Auth, p: &AuthorizeParams, error: Option<&str>) -> Response {
 <label for=\"p\">Password</label><input id=\"p\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required><button type=\"submit\">Sign In and Allow</button></form>",
             esc(&client),
             esc(host),
-            esc(user)
+            esc(&user)
         ),
         Some(&p.redirect_uri),
     )
@@ -651,7 +667,7 @@ async fn authorize_submit(State(a): State<Shared>, Form(p): Form<AuthorizeParams
         eprintln!("[chapter-view] oauth login failed");
         return login_form(&a, &p, Some("Wrong user name or password."));
     }
-    a.failures.lock().unwrap().remove(&user);
+    a.clear_failures(&user);
     let code = a.sign(
         "code",
         json!({ "sub": user, "cid": sha256_b64(&p.client_id), "ru": p.redirect_uri, "cc": p.code_challenge, "jti": random_token(), "exp": now() + CODE_TTL }),
@@ -813,6 +829,15 @@ mod tests {
         assert!(a.check_access_token(&other).is_none(), "wrong audience");
         let (p, _) = t.split_once('.').unwrap();
         assert!(a.check_access_token(&format!("{p}.AAAA")).is_none(), "bad signature");
+        for i in 0..1000 {
+            a.note_failure(&format!("{}{i}", "x".repeat(10_000)));
+        }
+        a.note_failure("owner");
+        assert_eq!(a.failures.lock().unwrap().len(), 2, "unknown names share one entry");
+        assert!(a.failed_too_often("someone-else"), "the shared entry is over the limit");
+        assert!(!a.failed_too_often("owner"), "a real user has their own count");
+        a.clear_failures("owner");
+        assert_eq!(a.failures.lock().unwrap().len(), 1);
         assert!(a.password_ok("owner", "correct-horse-battery"));
         assert!(!a.password_ok("owner", "wrong"));
         assert!(!a.password_ok("nobody", "correct-horse-battery"));
