@@ -47,8 +47,8 @@ flowchart TD
 | Default tab | Chapters | Board | List |
 | Progress means | Sections ticked | Tickets in a "done" column | Items finished |
 | Tickets | None. You tick sections. | Yes. Sections can become tickets. | None |
-| Time log | Yes, per chapter | No (Q3) | Q7 |
-| Chapter name | "Chapter" | "Milestone" (Q2) | Q6 |
+| Time log | Yes, per chapter | No (Q3) | Optional hours per book, typed in (Q7) |
+| Chapter name | "Chapter" | "Milestone" (Q2) | "Book", no parts (Q6) |
 
 The header always has the plan menu (switch plan · All Plans · New Plan · Download Backup) and the plan's progress.
 
@@ -69,15 +69,25 @@ What happens to existing data: a study plan that already has tickets keeps them,
 
 ## Decisions made while building (2026-12-04)
 
-- **Scope.** Study and project plans only. The reading list waits for Q6–Q8 (CV-45).
+- **Scope.** Study and project plans only. The reading list is built later in CV-45 (Q6–Q8 are now answered, see below).
 - **Tickets on study plans are refused** with a clear message: `save_plan` with `createTickets` and kind study, and `update_tickets` create on a study plan. Claude's instructions now say that only project plans have tickets.
 - **Dashboard extras.** Download Backup moved into the plan menu. The Recent Activity list was removed.
 - **Time Log.** Study plans keep the session list as a 4th tab, shown when time was logged.
 - **Tab names for `open`:** `chapters`, `milestones`, `board`, `apps`, `original`, `time`. A tab that the plan type does not have gives its nearest match (chapters ⇄ milestones) or the default tab, with a note for Claude (for example "Study plans have no board").
 - **Board filter** runs in the view, so typing filters at once. The server applies the same rule for the text it gives Claude.
 
-## Open questions for the reading list (CV-45)
+## Reading list answers (Q6–Q8), 2026-12-04
 
-- **Q6.** What is one item called: "Book", "Item" or "Reading"? Can an item have parts (for example chapters of a book) to tick?
-- **Q7.** Log reading time per item, like the study time log?
-- **Q8.** Which fields does an item have? Proposed: title, author, link, status (to read · reading · done), notes, rating.
+These decide the design of the reading list type (CV-45).
+
+- **Q6.** One item is called a **"Book"**. Books have **no parts** to tick, for now.
+- **Q7.** The app cannot measure reading time by itself, so there is no time log. Each book has an **optional "Hours" field** that the user types in if they want to track time.
+- **Q8.** A book has six fields:
+  1. **Title**
+  2. **Author**
+  3. **Status:** to read · reading · done
+  4. **Notes.** Put a link here if you need one. There is no separate link field.
+  5. **Rating**
+  6. **Hours** (optional)
+
+So the reading list column in the table above becomes: chapter name "Book", time log "Hours per book (optional, typed in)".
