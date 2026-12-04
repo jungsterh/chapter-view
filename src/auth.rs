@@ -120,6 +120,8 @@ pub struct SupabaseConfig {
     pub max_accounts: usize,
     /// Largest data file of a provider account, in bytes.
     pub max_bytes: usize,
+    /// A page where people can help pay for the server (GitHub Sponsors, Ko-fi, a Stripe Payment Link).
+    pub support_url: Option<String>,
 }
 
 impl SupabaseConfig {
@@ -155,7 +157,13 @@ impl SupabaseConfig {
         if max_mb == 0 {
             bail!("CHAPTER_VIEW_MAX_DATA_MB must be 1 or more");
         }
-        Ok(Some(Self { url, key, providers, owner_email, max_accounts, max_bytes: max_mb.saturating_mul(1_000_000) }))
+        let support_url = var("CHAPTER_VIEW_SUPPORT_URL");
+        if let Some(u) = &support_url {
+            if !u.starts_with("https://") || origin_of(u).is_none() || u.len() > 512 || u.contains(['"', '<', '>', ' ']) {
+                bail!("CHAPTER_VIEW_SUPPORT_URL must be an https:// address");
+            }
+        }
+        Ok(Some(Self { url, key, providers, owner_email, max_accounts, max_bytes: max_mb.saturating_mul(1_000_000), support_url }))
     }
 }
 
@@ -963,6 +971,17 @@ fn request_query(p: &AuthorizeParams) -> String {
     q
 }
 
+/// "Help pay for the server" with the link, or nothing when no link is set.
+fn support_note(sb: &SupabaseConfig) -> String {
+    match &sb.support_url {
+        Some(u) => format!(
+            "<p class=\"note\">chapter-view is free. If it helps you, you can <a href=\"{}\" target=\"_blank\" rel=\"noopener noreferrer\">help pay for the server</a>.</p>",
+            esc(u)
+        ),
+        None => String::new(),
+    }
+}
+
 fn login_form(a: &Auth, p: &AuthorizeParams, error: Option<&str>) -> Response {
     let host = p.redirect_uri.split("://").nth(1).and_then(|r| r.split(['/', '?']).next()).unwrap_or("");
     let client = a.verify("client", &p.client_id).and_then(|c| c["name"].as_str().map(String::from)).unwrap_or_else(|| "An app".into());
@@ -1005,7 +1024,8 @@ fn login_form(a: &Auth, p: &AuthorizeParams, error: Option<&str>) -> Response {
         status,
         format!(
             "<h1>Sign in to chapter-view</h1>{intro}{buttons}{passwords}\
-<p class=\"note\">New here? Continue with a provider. Your account is made the first time you sign in.</p>"
+<p class=\"note\">New here? Continue with a provider. Your account is made the first time you sign in.</p>{}",
+            support_note(sb)
         ),
         Some(&p.redirect_uri),
     )
@@ -1142,7 +1162,7 @@ async fn callback_result(a: &Auth, sb: &SupabaseConfig, flow: Option<Flow>, q: C
         Err(Refused::Full) => {
             return page(
                 StatusCode::FORBIDDEN,
-                "<h1>No space for new accounts</h1><p>chapter-view cannot take new people now. Ask the owner of this server.</p>".into(),
+                format!("<h1>No space for new accounts</h1><p>chapter-view cannot take new people now. Ask the owner of this server.</p>{}", support_note(sb)),
                 None,
             );
         }

@@ -299,6 +299,7 @@ async fn sign_up_with_a_provider_and_separate_data() {
         assert!(html.contains(label), "{label}");
     }
     assert!(!html.contains("type=\"password\""), "no password users, so no password form");
+    assert!(!html.contains("help pay for the server"), "no support link when none is set");
 
     // The owner signs in with Google (verified email) and gets the main data file.
     let owner = provider_sign_in(&http, &url, "google").await;
@@ -446,7 +447,8 @@ async fn provider_account_refresh() {
 async fn account_limit() {
     let fake = start_fake().await;
     let dir = tempfile::tempdir().unwrap();
-    let s = start(&dir.path().join("data.json"), &fake, &[("CHAPTER_VIEW_MAX_ACCOUNTS", "1")]);
+    let s =
+        start(&dir.path().join("data.json"), &fake, &[("CHAPTER_VIEW_MAX_ACCOUNTS", "1"), ("CHAPTER_VIEW_SUPPORT_URL", "https://github.com/sponsors/example")]);
     let http = client();
     let url = s.url.clone();
     provider_sign_in(&http, &url, "github").await;
@@ -455,7 +457,9 @@ async fn account_limit() {
     let (callback, cookie) = to_callback(&http, &url, &cid, "gitlab").await;
     let r = http.get(&callback).header("cookie", &cookie).send().await.unwrap();
     assert_eq!(r.status(), 403, "no space for a second account");
-    assert!(r.text().await.unwrap().contains("No space for new accounts"));
+    let html = r.text().await.unwrap();
+    assert!(html.contains("No space for new accounts"));
+    assert!(html.contains("href=\"https://github.com/sponsors/example\""), "the support link shows: {html}");
 
     // The first person and the owner can still sign in.
     provider_sign_in(&http, &url, "github").await;
@@ -493,6 +497,7 @@ fn bad_supabase_settings_stop_the_server() {
         ("CHAPTER_VIEW_SUPABASE_KEY", "sb_secret_abc", "publishable"),
         ("CHAPTER_VIEW_PROVIDERS", "google,<script>", "provider name"),
         ("CHAPTER_VIEW_MAX_ACCOUNTS", "lots", "whole number"),
+        ("CHAPTER_VIEW_SUPPORT_URL", "javascript:alert(1)", "https://"),
     ] {
         let mut cmd = Command::new(BIN);
         cmd.args(["--http", "--port", "0", "--data"])

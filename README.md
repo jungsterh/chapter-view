@@ -149,6 +149,7 @@ The sign-in page shows a **Continue with …** button for each provider (a link,
 | `CHAPTER_VIEW_OWNER_EMAIL` | Your email. When you sign in with a provider that gives this email as verified, you get the owner's data (the main data file). |
 | `CHAPTER_VIEW_MAX_ACCOUNTS` | Most accounts that people can make. Default `100`. When it is reached, new people see "No space for new accounts"; people with an account can still sign in. `0` closes sign-up. |
 | `CHAPTER_VIEW_MAX_DATA_MB` | Largest data for each account, in MB. Default `20`. A change that makes the data bigger than this is refused. The owner and password users have no limit. |
+| `CHAPTER_VIEW_SUPPORT_URL` | Optional. An `https://` page where people can help pay for the server (GitHub Sponsors, Ko-fi, a Stripe Payment Link). The sign-in page shows it as a small link. |
 
 - **Each account has its own data**, in `users/sb-<Supabase user id>.json`. The same person with the same provider always gets the same account.
 - **Remove an account:** delete its entry under `accounts` in `auth.json` (stop the server first). Its access stops at once, and its data file stays. To block the person from coming back, also block them in Supabase (**Authentication → Users**).
