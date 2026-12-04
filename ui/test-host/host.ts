@@ -1,7 +1,7 @@
 // A minimal MCP Apps host, like Claude or ChatGPT, for headless tests.
 // URL parameters:
 //   mcp    MCP endpoint (default http://127.0.0.1:3001/mcp)
-//   tool   tool to call and render (default open_dashboard)
+//   tool   tool to call and render (default open)
 //   args   JSON arguments for the tool
 //   theme  light | dark
 //   width  container width in px (default 860)
@@ -30,7 +30,7 @@ const state: HostState = { ready: false, initialized: false, messages: [], model
 
 const q = new URLSearchParams(location.search)
 const mcpUrl = q.get("mcp") ?? "http://127.0.0.1:3001/mcp"
-const toolName = q.get("tool") ?? "open_dashboard"
+const toolName = q.get("tool") ?? "open"
 const toolArgs = JSON.parse(q.get("args") ?? "{}") as Record<string, unknown>
 const theme = (q.get("theme") ?? "light") as "light" | "dark"
 const width = Number(q.get("width") ?? 860)

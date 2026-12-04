@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { ArrowLeftIcon, CodeIcon, DownloadIcon, Maximize2Icon, MessageSquareIcon, PinIcon, RotateCwIcon } from "lucide-react"
+import { CodeIcon, DownloadIcon, Maximize2Icon, MessageSquareIcon, PinIcon, RotateCwIcon, XIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
@@ -35,8 +35,14 @@ export function ViewerScreen({ v }: { v: MicroAppView }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <Button variant="ghost" size="sm" className="text-muted-foreground -ml-2 w-fit" onClick={() => void b.navigate({ view: "library" })}>
-        <ArrowLeftIcon aria-hidden="true" /> Library
+      {/* The micro app opens on top of its plan. Close goes back to the plan's Apps tab. */}
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-muted-foreground -ml-2 w-fit"
+        onClick={() => void b.navigate(a.planId ? { view: "plan", plan: a.planId, tab: "apps" } : { view: "library" })}
+      >
+        <XIcon aria-hidden="true" /> Close
       </Button>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -52,7 +58,7 @@ export function ViewerScreen({ v }: { v: MicroAppView }) {
                 variant="link"
                 size="sm"
                 className="h-auto p-0 text-xs"
-                onClick={() => void b.navigate({ view: "plan", plan: a.planId!, chapter: a.chapterId })}
+                onClick={() => void b.navigate({ view: "plan", plan: a.planId!, tab: "chapters", chapter: a.chapterId })}
               >
                 <span translate="no" className="font-mono font-semibold">
                   {a.planKey}

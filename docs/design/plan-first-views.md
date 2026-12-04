@@ -1,16 +1,16 @@
 # Plan: plan-first screens (items 4, 5, 6)
 
-Status: **proposal, waiting for approval**. Item numbers match the task list from 2026-11-27.
-Questions to answer are marked **Q1, Q2, …** at the end.
+Status: **approved 2026-11-29, built 2026-12-04** (tickets CV-42, CV-43, CV-44). Item numbers match the task list from 2026-11-27.
+The decisions are in **Decisions (Q1–Q5)** and **Decisions made while building** at the end.
 
 ## Goal
 
 Open the app on the plan you work on, with as little nesting as possible.
 Show only the screens that make sense for the type of plan.
 
-## Today and proposed
+## Before and after
 
-| | Today | Proposed |
+| | Before | Now |
 |---|---|---|
 | First screen | Dashboard with all plans | The plan you name; else a short plan list (item 4) |
 | Top navigation | 4 tabs: Dashboard · Plan · Board · Library | Plan menu in the header + tabs inside the plan (item 5) |
@@ -41,90 +41,43 @@ flowchart TD
 
 ## Item 5: screens by plan type
 
-```mermaid
-flowchart LR
-    subgraph Header["Header (always)"]
-        H1[Plan menu: switch plan · All plans · New plan]
-        H2[Progress]
-    end
-    subgraph Study["Study plan"]
-        S1[Chapters<br/>sections to tick, notes, time]
-        S2[Apps<br/>micro apps by chapter]
-        S3[Original<br/>the plan text as first saved]
-    end
-    subgraph Project["Project plan"]
-        P1[Board<br/>tickets in columns]
-        P2[Milestones<br/>the chapters, with their tickets]
-        P3[Apps]
-        P4[Original]
-    end
-    Header --> Study
-    Header --> Project
-```
+| | Study plan | Project plan | Reading list (CV-45, later) |
+|---|---|---|---|
+| Tabs | Chapters · Apps · Original · Time Log | Board · Milestones · Apps · Original | List · Apps · Original |
+| Default tab | Chapters | Board | List |
+| Progress means | Sections ticked | Tickets in a "done" column | Items finished |
+| Tickets | None. You tick sections. | Yes. Sections can become tickets. | None |
+| Time log | Yes, per chapter | No (Q3) | Q7 |
+| Chapter name | "Chapter" | "Milestone" (Q2) | Q6 |
 
-| | Study plan | Project plan |
-|---|---|---|
-| Tabs | Chapters · Apps · Original | Board · Milestones · Apps · Original |
-| Default tab | Chapters | Board |
-| Progress means | Sections ticked | Tickets in a "done" column |
-| Tickets | None. You tick sections. | Yes. Sections can become tickets. |
-| Time log | Yes, per chapter | Optional (Q3) |
-| Chapter name | "Chapter" | "Milestone" (Q2) |
+The header always has the plan menu (switch plan · All Plans · New Plan · Download Backup) and the plan's progress.
 
-What happens to existing data: a study plan that already has tickets (for example one made with `createTickets`) keeps them, but they are hidden. Changing the plan type to project shows them again. Nothing is deleted.
+What happens to existing data: a study plan that already has tickets keeps them, but they are hidden. Changing the plan type to project shows them again. Nothing is deleted.
 
-## Item 6 explained: micro apps inside each plan
+## Item 6: micro apps inside each plan
 
-A **micro app** is something interactive that Claude made in a chat and you saved: a quiz, a calculator, a diagram, a cheat sheet.
+- Each plan has an **Apps** tab that lists only that plan's micro apps, grouped by chapter (or milestone). Each chapter also shows its micro apps as small buttons. Tap one, and it opens on top of the plan; **Close** goes back to the plan's Apps tab.
+- **Micro apps with no plan** appear under "All Plans → Apps Without a Plan", so nothing gets lost (Q4). `open` with `view: apps` and a `query` searches the micro apps of all plans.
 
-- **Today:** all saved micro apps from all plans are in one separate **Library** screen. To find the quiz for chapter 3 of your SQL plan, you leave the plan, open the Library, and search or filter.
-- **Proposed:** each plan has an **Apps** tab that lists only that plan's micro apps, grouped by chapter. Each chapter in the Chapters tab also shows its micro apps as small buttons. Tap one, and it opens on top of the plan; close it to go back.
-- **Micro apps with no plan:** they appear under "All plans → Apps without a plan", so nothing gets lost. (Q4)
+## Decisions (Q1–Q5), 2026-11-29
 
-## Workflow with Claude
+- **Q1.** With 2 or more plans and none named: **show the plan list.**
+- **Q2.** In project plans, chapters are called **"Milestones"**. Study plans keep "Chapters".
+- **Q3.** The time log is in **study plans only**.
+- **Q4.** Micro apps with no plan stay under **"All plans → Apps without a plan"**.
+- **Q5.** Add **one more plan type: reading list.** Built later in CV-45.
 
-```mermaid
-sequenceDiagram
-    actor You
-    participant C as Claude (chat)
-    participant S as chapter-view server
-    participant V as View (side panel or full screen)
-    You->>C: "Make a 4-week SQL study plan"
-    C->>S: save_plan (study, source text)
-    S-->>V: open the new plan on Chapters
-    You->>V: tick a section, add a note
-    V->>S: update (direct, no chat message)
-    You->>C: "I finished chapter 2"
-    C->>S: update_progress (chapter 2 done)
-    V->>S: refresh every 15 s, or Claude calls refresh_view
-    S-->>V: chapter 2 shows done
-    You->>V: tap "Study with Claude" on chapter 3
-    V->>C: message: "Help me study chapter 3 of SQL"
-    C->>S: save_micro_app (quiz for chapter 3)
-    S-->>V: quiz appears in Apps and under chapter 3
-```
+## Decisions made while building (2026-12-04)
 
-## Tools after item 7 (approved)
+- **Scope.** Study and project plans only. The reading list waits for Q6–Q8 (CV-45).
+- **Tickets on study plans are refused** with a clear message: `save_plan` with `createTickets` and kind study, and `update_tickets` create on a study plan. Claude's instructions now say that only project plans have tickets.
+- **Dashboard extras.** Download Backup moved into the plan menu. The Recent Activity list was removed.
+- **Time Log.** Study plans keep the session list as a 4th tab, shown when time was logged.
+- **Tab names for `open`:** `chapters`, `milestones`, `board`, `apps`, `original`, `time`. A tab that the plan type does not have gives its nearest match (chapters ⇄ milestones) or the default tab, with a note for Claude (for example "Study plans have no board").
+- **Board filter** runs in the view, so typing filters at once. The server applies the same rule for the text it gives Claude.
 
-17 tools for Claude become 8. The view keeps its own helper tools.
+## Open questions for the reading list (CV-45)
 
-| New tool | Replaces |
-|---|---|
-| `open` | open_dashboard, show_plan, show_board, show_library, open_micro_app |
-| `save_plan` | create_plan, update_plan |
-| `update_progress` | update_chapter, log_study_session |
-| `update_tickets` | create_tickets, update_ticket |
-| `save_micro_app` | save_micro_app |
-| `export` | export_plan, get_micro_app_source, and a full backup (item 10) |
-| `find` | list_plans, search |
-| `delete` | delete_item |
-
-Item 7 ships first, with today's screens. Items 4–6 then change only what `open` shows.
-
-## Questions for you
-
-- **Q1.** With 2 or more plans and none named: show the plan list (proposed), or open the plan you used last?
-- **Q2.** In project plans, call chapters "Milestones"? Or keep "Chapters" for both types?
-- **Q3.** Keep the time log in project plans, or only in study plans?
-- **Q4.** Micro apps with no plan: keep them under "All plans" (proposed), or ask Claude to attach every micro app to a plan?
-- **Q5.** More plan types later (for example "reading list" or "habit")? If yes, name them, and I will design their tabs the same way.
+- **Q6.** What is one item called: "Book", "Item" or "Reading"? Can an item have parts (for example chapters of a book) to tick?
+- **Q7.** Log reading time per item, like the study time log?
+- **Q8.** Which fields does an item have? Proposed: title, author, link, status (to read · reading · done), notes, rating.

@@ -114,7 +114,7 @@ bridge.onsizechange = (p) => {
 }
 bridge.oninitialized = async () => {
   await bridge.sendToolInput({ arguments: {} })
-  await bridge.sendToolResult(engine.call("open_dashboard", {}) as never)
+  await bridge.sendToolResult(engine.call("open", {}) as never)
 }
 
 const pushTheme = () => bridge.sendHostContextChange({ theme: theme(), styles: { variables: vars(theme()) as never } })

@@ -44,15 +44,18 @@ def main() -> int:
         page.goto(url)
         f = page.frame_locator("#frame")
         expect(f.get_by_role("heading", name="Your Plans")).to_be_visible(timeout=15000)
-        check("preview shows the dashboard with demo data", f.get_by_text("Learn Rust").first.is_visible())
+        check("preview shows the plan list with demo data", f.get_by_text("Learn Rust").first.is_visible())
         page.wait_for_timeout(400)
         page.screenshot(path=str(SHOTS / "17-preview-phone.png"), full_page=True)
 
-        f.get_by_role("navigation", name="Views").get_by_role("button", name="Board", exact=True).tap()
-        expect(f.get_by_role("navigation", name="Columns")).to_be_visible()
+        def open_web():
+            f.get_by_role("button", name="Portfolio Website", exact=False).tap()
+            expect(f.get_by_role("navigation", name="Columns")).to_be_visible(timeout=10000)
+
+        open_web()
         # Bring the ticket near the top of the screen first, as a person would scroll.
         # (Playwright cannot scroll a pop-up menu inside an iframe into view.)
-        move = f.get_by_role("button", name="Move LR-7")
+        move = f.get_by_role("button", name="Move WEB-7")
         box = move.bounding_box()
         page.evaluate(f"window.scrollBy(0, {box['y'] - 90})")
         page.wait_for_timeout(200)
@@ -60,33 +63,36 @@ def main() -> int:
         f.get_by_role("menuitem", name="Done").tap()
         page.wait_for_timeout(500)
         f.get_by_role("navigation", name="Columns").get_by_role("button", name="Done").tap()
-        expect(f.get_by_role("region", name="Done column", exact=False).get_by_text("Defining traits")).to_be_visible()
+        expect(f.get_by_role("region", name="Done column", exact=False).get_by_text("Analytics")).to_be_visible()
         check("ticket moves on the board in the preview", True)
 
         page.reload()
         f = page.frame_locator("#frame")
-        f.get_by_role("navigation", name="Views").get_by_role("button", name="Board", exact=True).tap()
-        expect(f.get_by_role("region", name="Done column", exact=False).get_by_text("Defining traits")).to_be_visible(timeout=10000)
+        open_web()
+        expect(f.get_by_role("region", name="Done column", exact=False).get_by_text("Analytics")).to_be_visible(timeout=10000)
         check("changes are kept after a reload", True)
 
-        f.get_by_role("navigation", name="Views").get_by_role("button", name="Plan", exact=True).tap()
+        f.get_by_role("button", name="Plan: WEB", exact=False).tap()
+        f.get_by_role("menuitem", name="Learn Rust").tap()
+        expect(f.get_by_role("tab", name="Chapters", selected=True)).to_be_visible()
+        page.wait_for_timeout(400)  # the menu's close animation blocks taps until it ends
         f.locator("li", has_text="Getting Started").get_by_role("button", name="Study With Assistant").first.tap()
         expect(page.locator("#toast")).to_contain_text("Getting Started")
-        check("'Study With Assistant' shows the chat message", True)
+        check("plan menu switches plan; 'Study With Assistant' shows the chat message", True)
         page.screenshot(path=str(SHOTS / "18-preview-phone-plan.png"))
+
+        f.get_by_role("tab", name="Apps").tap()
+        f.get_by_role("button", name="Borrow Checker Quiz", exact=True).tap()
+        inner = f.frame_locator("iframe").first
+        expect(inner.locator("body")).to_be_visible(timeout=10000)
+        check("micro app opens from the Apps tab in the preview", True)
 
         page.get_by_role("button", name="Reset Demo").tap()
         page.wait_for_load_state()
         f = page.frame_locator("#frame")
-        f.get_by_role("navigation", name="Views").get_by_role("button", name="Board", exact=True).tap()
-        expect(f.get_by_role("region", name="Backlog column", exact=False).get_by_text("Defining traits")).to_be_visible(timeout=10000)
+        open_web()
+        expect(f.get_by_role("region", name="Backlog column", exact=False).get_by_text("Analytics")).to_be_visible(timeout=10000)
         check("Reset Demo restores the demo data", True)
-
-        f.get_by_role("navigation", name="Views").get_by_role("button", name="Library", exact=True).tap()
-        f.get_by_role("button", name="Open App").first.tap()
-        inner = f.frame_locator("iframe").first
-        expect(inner.locator("body")).to_be_visible(timeout=10000)
-        check("micro app opens in the preview", True)
         b.close()
 
     httpd.shutdown()

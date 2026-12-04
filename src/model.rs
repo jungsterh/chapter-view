@@ -356,6 +356,9 @@ pub struct PlanSummary {
     pub chapter_count: usize,
     pub chapter_progress: Progress,
     pub ticket_progress: Progress,
+    /// The progress that counts for this plan type: sections for study plans,
+    /// tickets in a done column for project plans.
+    pub progress: Progress,
     pub app_count: usize,
     pub minutes: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -406,14 +409,6 @@ pub struct PlanDetail {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct BoardPlan {
-    pub id: String,
-    pub key: String,
-    pub title: String,
-    pub chapters: Vec<IdTitle>,
-}
-
-#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VersionInfo {
     pub version: u32,
@@ -421,45 +416,104 @@ pub struct VersionInfo {
     pub created_at: String,
 }
 
+/// The tabs inside a plan. Which ones a plan has depends on its type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlanTab {
+    /// Study plans: chapters with sections to tick.
+    Chapters,
+    /// Study plans: the list of logged study time.
+    Time,
+    /// Project plans: tickets in columns.
+    Board,
+    /// Project plans: the chapters, called milestones, with their tickets.
+    Milestones,
+    Apps,
+    Original,
+}
+
+impl PlanTab {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Chapters => "chapters",
+            Self::Time => "time",
+            Self::Board => "board",
+            Self::Milestones => "milestones",
+            Self::Apps => "apps",
+            Self::Original => "original",
+        }
+    }
+
+    /// The first tab of a plan of this type.
+    pub fn default_for(kind: PlanKind) -> Self {
+        match kind {
+            PlanKind::Study => Self::Chapters,
+            PlanKind::Project => Self::Board,
+        }
+    }
+
+    pub fn exists_for(self, kind: PlanKind) -> bool {
+        match self {
+            Self::Chapters | Self::Time => kind == PlanKind::Study,
+            Self::Board | Self::Milestones => kind == PlanKind::Project,
+            Self::Apps | Self::Original => true,
+        }
+    }
+
+    /// The same idea in the other plan type: chapters ⇄ milestones. Board and
+    /// time log have no match, so they give the default tab.
+    pub fn for_kind(self, kind: PlanKind) -> Self {
+        if self.exists_for(kind) {
+            return self;
+        }
+        match (self, kind) {
+            (Self::Chapters, PlanKind::Project) => Self::Milestones,
+            (Self::Milestones, PlanKind::Study) => Self::Chapters,
+            _ => Self::default_for(kind),
+        }
+    }
+}
+
 /// Every view the UI can render. Serialized with a `view` tag.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "view", rename_all = "lowercase")]
 pub enum View {
-    Dashboard {
+    /// The short list of plans, shown when no plan is named and there are 0 or 2+ plans.
+    Plans {
         plans: Vec<PlanSummary>,
-        #[serde(rename = "recentApps")]
-        recent_apps: Vec<MicroAppSummary>,
-        activity: Vec<Activity>,
+        /// Micro apps that belong to no plan ("Apps without a plan").
+        #[serde(rename = "unlinkedApps")]
+        unlinked_apps: usize,
     },
     Plan {
+        /// All active plans, for the plan menu in the header.
+        plans: Vec<PlanRef>,
         plan: PlanDetail,
         chapters: Vec<ChapterView>,
+        /// Study plans only.
         sessions: Vec<StudySession>,
         apps: Vec<MicroAppSummary>,
+        /// Project plans only. All tickets: the board filter is applied in the view.
+        tickets: Vec<Ticket>,
+        tab: PlanTab,
         #[serde(rename = "focusChapterId", skip_serializing_if = "Option::is_none")]
         focus_chapter_id: Option<String>,
-        /// Tab to open first: chapters (default) or original.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        tab: Option<String>,
-    },
-    Board {
-        plans: Vec<PlanRef>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        plan: Option<BoardPlan>,
-        columns: Vec<BoardColumn>,
-        tickets: Vec<Ticket>,
+        /// Board tab: the ticket filter to start with.
         #[serde(skip_serializing_if = "Option::is_none")]
         filter: Option<String>,
+        /// Apps tab: the search text to start with.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        query: Option<String>,
     },
+    /// Micro apps that belong to no plan, or (with query) a search of all micro apps.
     Library {
         plans: Vec<PlanRef>,
         apps: Vec<MicroAppSummary>,
-        #[serde(rename = "planId", skip_serializing_if = "Option::is_none")]
-        plan_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         query: Option<String>,
     },
     App {
+        plans: Vec<PlanRef>,
         app: MicroAppSummary,
         version: MicroAppVersion,
         versions: Vec<VersionInfo>,

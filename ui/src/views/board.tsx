@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react"
-import { ArrowDownIcon, ArrowRightLeftIcon, ArrowUpIcon, BookOpenIcon, CalendarIcon, CheckIcon, KanbanSquareIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowRightLeftIcon, ArrowUpIcon, CalendarIcon, CheckIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Kbd } from "@/components/ui/kbd"
 import {
   DropdownMenu,
@@ -19,11 +17,16 @@ import { KeyBadge, PriorityDot, TypeIcon } from "@/components/cv"
 import { cn } from "@/lib/utils"
 import { useBridge } from "@/bridge"
 import { date } from "@/format"
-import type { BoardColumn, BoardView, Ticket } from "@/types"
+import { ticketMatches } from "@/filter"
+import { boardData, type BoardColumn, type PlanDetailView, type Ticket } from "@/types"
 import { TicketSheet } from "@/views/ticket-sheet"
 
-export function BoardScreen({ v }: { v: BoardView }) {
+/** Board tab of a project plan: tickets in columns. */
+export function BoardTab({ v }: { v: PlanDetailView }) {
   const b = useBridge()
+  const board = useMemo(() => boardData(v), [v])
+  const plan = board.plan
+  const columns = board.columns
   const [tickets, setTickets] = useState<Ticket[]>(v.tickets)
   const [dragId, setDragIdState] = useState<string | null>(null)
   // A ref, so drag events always see the current ticket (state updates are async).
@@ -40,29 +43,17 @@ export function BoardScreen({ v }: { v: BoardView }) {
   useEffect(() => setTickets(v.tickets), [v.tickets])
   useEffect(() => setFilter(v.filter ?? ""), [v.filter])
 
-  const chapterTitle = useMemo(() => new Map((v.plan?.chapters ?? []).map((c) => [c.id, c.title])), [v.plan])
+  const chapterTitle = useMemo(() => new Map(plan.chapters.map((c) => [c.id, c.title])), [plan])
   const lanes = useMemo(() => {
     const m = new Map<string, Ticket[]>()
-    for (const c of v.columns) m.set(c.id, [])
-    for (const t of tickets) m.get(t.status)?.push(t)
+    for (const c of columns) m.set(c.id, [])
+    for (const t of tickets) {
+      const ch = t.chapterId ? { id: t.chapterId, title: chapterTitle.get(t.chapterId) ?? "" } : undefined
+      if (ticketMatches(t, ch, filter)) m.get(t.status)?.push(t)
+    }
     for (const l of m.values()) l.sort((a, z) => a.rank - z.rank)
     return m
-  }, [tickets, v.columns])
-
-  if (!v.plan) {
-    return (
-      <Empty className="border border-dashed">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <KanbanSquareIcon aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyTitle>No Board Yet</EmptyTitle>
-          <EmptyDescription>Every plan has a board. Ask the assistant to make a plan first.</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
-  }
-  const plan = v.plan
+  }, [tickets, columns, filter, chapterTitle])
 
   /** Move a ticket. Updates the screen at once, then saves. */
   const move = async (t: Ticket, col: BoardColumn, index: number) => {
@@ -109,14 +100,14 @@ export function BoardScreen({ v }: { v: BoardView }) {
   /** Keyboard alternative to drag and drop: Alt + arrows. */
   const onTicketKey = (e: KeyboardEvent<HTMLButtonElement>, t: Ticket) => {
     if (!e.altKey) return
-    const ci = v.columns.findIndex((c) => c.id === t.status)
+    const ci = columns.findIndex((c) => c.id === t.status)
     const lane = lanes.get(t.status) ?? []
     const i = lane.findIndex((x) => x.id === t.id)
     let target: { col: BoardColumn; index: number } | null = null
-    if (e.key === "ArrowRight" && ci < v.columns.length - 1) target = { col: v.columns[ci + 1]!, index: lanes.get(v.columns[ci + 1]!.id)?.length ?? 0 }
-    if (e.key === "ArrowLeft" && ci > 0) target = { col: v.columns[ci - 1]!, index: lanes.get(v.columns[ci - 1]!.id)?.length ?? 0 }
-    if (e.key === "ArrowUp" && i > 0) target = { col: v.columns[ci]!, index: i - 1 }
-    if (e.key === "ArrowDown" && i < lane.length - 1) target = { col: v.columns[ci]!, index: i + 1 }
+    if (e.key === "ArrowRight" && ci < columns.length - 1) target = { col: columns[ci + 1]!, index: lanes.get(columns[ci + 1]!.id)?.length ?? 0 }
+    if (e.key === "ArrowLeft" && ci > 0) target = { col: columns[ci - 1]!, index: lanes.get(columns[ci - 1]!.id)?.length ?? 0 }
+    if (e.key === "ArrowUp" && i > 0) target = { col: columns[ci]!, index: i - 1 }
+    if (e.key === "ArrowDown" && i < lane.length - 1) target = { col: columns[ci]!, index: i + 1 }
     if (target) {
       e.preventDefault()
       void move(t, target.col, target.index).then(() => {
@@ -128,29 +119,7 @@ export function BoardScreen({ v }: { v: BoardView }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={plan.id} onValueChange={(id) => void b.navigate({ view: "board", plan: id })}>
-          <SelectTrigger size="sm" className="max-w-64 min-w-0" aria-label="Plan">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {v.plans.map((p) => (
-              <SelectItem key={p.id} value={p.id}>
-                <span translate="no" className="font-mono text-xs font-semibold">
-                  {p.key}
-                </span>
-                <span className="truncate">{p.title}</span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <form
-          role="search"
-          className="relative flex min-w-40 flex-1 items-center sm:max-w-72"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void b.navigate({ view: "board", plan: plan.id, filter: filter.trim() || undefined })
-          }}
-        >
+        <form role="search" className="relative flex min-w-40 flex-1 items-center sm:max-w-72" onSubmit={(e) => e.preventDefault()}>
           <SearchIcon className="text-muted-foreground pointer-events-none absolute left-2.5 size-3.5" aria-hidden="true" />
           <Input
             type="search"
@@ -164,15 +133,12 @@ export function BoardScreen({ v }: { v: BoardView }) {
             className="h-8 pl-8"
           />
         </form>
-        {v.filter && (
-          <Button size="sm" variant="ghost" onClick={() => void b.navigate({ view: "board", plan: plan.id })}>
+        {filter.trim() && (
+          <Button size="sm" variant="ghost" onClick={() => setFilter("")}>
             <XIcon aria-hidden="true" /> Clear Filter
           </Button>
         )}
         <div className="flex-1" />
-        <Button size="sm" variant="ghost" onClick={() => void b.navigate({ view: "plan", plan: plan.id })}>
-          <BookOpenIcon aria-hidden="true" /> Chapters
-        </Button>
         <Button size="sm" onClick={() => setOpenTicket("new")}>
           <PlusIcon aria-hidden="true" /> New Ticket
         </Button>
@@ -185,7 +151,7 @@ export function BoardScreen({ v }: { v: BoardView }) {
       </div>
 
       <nav aria-label="Columns" className="relative -mx-1 flex gap-1.5 overflow-x-auto px-1 sm:hidden">
-        {v.columns.map((col) => (
+        {columns.map((col) => (
           <Button
             key={col.id}
             size="sm"
@@ -201,7 +167,7 @@ export function BoardScreen({ v }: { v: BoardView }) {
 
       <div className="relative -mx-1 snap-x snap-mandatory overflow-x-auto scroll-px-1 px-1 pb-2 sm:snap-none" style={{ overscrollBehaviorX: "contain" }}>
         <div className="grid auto-cols-[86%] grid-flow-col items-start gap-3 sm:auto-cols-[minmax(12rem,1fr)]">
-          {v.columns.map((col) => {
+          {columns.map((col) => {
             const lane = lanes.get(col.id) ?? []
             const overWip = col.wipLimit !== undefined && lane.length > col.wipLimit
             return (
@@ -238,7 +204,7 @@ export function BoardScreen({ v }: { v: BoardView }) {
                         dragging={dragId === t.id}
                         onOpen={() => setOpenTicket(t)}
                         onKeyDown={(e) => onTicketKey(e, t)}
-                        columns={v.columns}
+                        columns={columns}
                         position={lane.indexOf(t)}
                         laneSize={lane.length}
                         onMove={(c, index) => void move(t, c, index ?? lanes.get(c.id)?.length ?? 0)}
@@ -269,7 +235,7 @@ export function BoardScreen({ v }: { v: BoardView }) {
         open={openTicket !== null}
         onOpenChange={(o) => !o && setOpenTicket(null)}
         ticket={openTicket === "new" ? null : openTicket}
-        board={v}
+        board={board}
       />
     </div>
   )

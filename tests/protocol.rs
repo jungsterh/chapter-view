@@ -120,7 +120,8 @@ fn stdio_session() {
     assert!(missing.get("error").is_some());
 
     // A tool flow.
-    let r = c.tool("save_plan", json!({ "source": "## A\n- one\n- two\n## B\n- three", "title": "Stdio Plan", "createTickets": "sections" }));
+    let r =
+        c.tool("save_plan", json!({ "source": "## A\n- one\n- two\n## B\n- three", "title": "Stdio Plan", "kind": "project", "createTickets": "sections" }));
     assert_eq!(r["structuredContent"]["view"], "plan");
     assert_eq!(r["structuredContent"]["plan"]["key"], "SP");
     let r = c.tool("update_tickets", json!({ "update": [{ "ticket": "SP-1", "status": "done" }] }));

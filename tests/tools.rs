@@ -21,24 +21,46 @@ fn err(store: &Store, name: &str, args: Value) -> String {
 #[test]
 fn open_picks_the_screen() {
     let s = Store::memory();
-    assert_eq!(run(&s, "open", json!({}))["structuredContent"]["view"], "dashboard");
-    assert!(err(&s, "open", json!({ "view": "chapters" })).contains("No plans yet"));
+    let view = |args: Value| run(&s, "open", args)["structuredContent"].clone();
+    // No plans: the (empty) plan list, also when a plan tab is asked for.
+    assert_eq!(view(json!({}))["view"], "plans");
+    assert_eq!(view(json!({ "view": "chapters" }))["view"], "plans");
+
+    // One plan: open it straight away, on its first tab.
     run(&s, "save_plan", json!({ "title": "SQL", "kind": "study", "chapters": [{ "title": "Basics", "sections": ["select"] }, { "title": "Joins" }] }));
-    let v = run(&s, "open", json!({ "plan": "SQL", "chapter": 2 }));
-    assert_eq!(v["structuredContent"]["view"], "plan");
-    assert_eq!(v["structuredContent"]["focusChapterId"], v["structuredContent"]["chapters"][1]["id"], "chapter as a number works");
-    assert_eq!(run(&s, "open", json!({ "view": "chapters" }))["structuredContent"]["plan"]["key"], "SQL", "no plan: the latest one");
-    assert_eq!(run(&s, "open", json!({ "plan": "SQL", "view": "original" }))["structuredContent"]["tab"], "original");
-    assert_eq!(run(&s, "open", json!({ "plan": "SQL", "view": "board" }))["structuredContent"]["view"], "board");
-    assert_eq!(run(&s, "open", json!({ "view": "apps" }))["structuredContent"]["view"], "library");
+    let v = view(json!({}));
+    assert_eq!((v["view"].as_str(), v["plan"]["key"].as_str(), v["tab"].as_str()), (Some("plan"), Some("SQL"), Some("chapters")));
+    let v = view(json!({ "plan": "SQL", "chapter": 2 }));
+    assert_eq!(v["focusChapterId"], v["chapters"][1]["id"], "chapter as a number works");
+    assert_eq!(view(json!({ "view": "chapters" }))["plan"]["key"], "SQL", "no plan named, only one plan");
+    assert_eq!(view(json!({ "plan": "SQL", "view": "original" }))["tab"], "original");
+    assert_eq!(view(json!({ "plan": "SQL", "view": "apps" }))["tab"], "apps");
+    assert_eq!(view(json!({ "plan": "SQL", "view": "time" }))["tab"], "time");
+    let r = run(&s, "open", json!({ "plan": "SQL", "view": "board" }));
+    assert_eq!(r["structuredContent"]["tab"], "chapters", "study plans have no board");
+    assert!(text(&r).starts_with("SQL is a study plan."), "{}", text(&r));
+
+    // Two plans and none named: the plan list. A project plan opens on its board.
+    run(&s, "save_plan", json!({ "title": "Web", "kind": "project", "key": "WEB", "chapters": [{ "title": "Design" }] }));
+    assert_eq!(view(json!({}))["view"], "plans");
+    assert_eq!(view(json!({ "view": "board" }))["view"], "plans");
+    assert!(text(&run(&s, "open", json!({}))).contains("SQL \"SQL\" (study)"));
+    assert_eq!(view(json!({ "plan": "WEB" }))["tab"], "board");
+    assert_eq!(view(json!({ "plan": "WEB", "view": "chapters" }))["tab"], "milestones", "project plans call chapters milestones");
+    assert_eq!(view(json!({ "plan": "WEB" }))["plans"].as_array().unwrap().len(), 2, "plans for the plan menu");
+
+    // Micro apps outside a plan, and one micro app.
+    assert_eq!(view(json!({ "view": "apps" }))["view"], "library");
     assert!(err(&s, "open", json!({ "view": "app" })).contains("Give app"));
     assert!(err(&s, "open", json!({ "view": "nope" })).contains("Use plans, chapters"));
+    assert!(err(&s, "ui_view", json!({ "view": "plan", "plan": "SQL", "tab": "nope" })).contains("Unknown tab"));
 }
 
 #[test]
 fn save_plan_creates_and_changes() {
     let s = Store::memory();
-    let r = run(&s, "save_plan", json!({ "source": "# Rust\n## Basics\n- a\n- b\n## Traits\n- c", "createTickets": "sections" }));
+    assert!(err(&s, "save_plan", json!({ "source": "# Rust\n## Basics", "createTickets": "sections" })).contains("Study plans have no board"));
+    let r = run(&s, "save_plan", json!({ "source": "# Rust\n## Basics\n- a\n- b\n## Traits\n- c", "kind": "project", "createTickets": "sections" }));
     assert_eq!(r["structuredContent"]["plan"]["key"], "RUST");
     assert!(text(&r).contains("3 tickets"));
     let r = run(&s, "save_plan", json!({ "plan": "RUST", "title": "Rust 2026", "chapters": [{ "title": "Async" }], "reorder": [3, 1] }));

@@ -1,5 +1,5 @@
 // Shared data model for the chapter-view server and UI.
-// This file has NO runtime imports, so the UI bundle can import it safely.
+// This file has NO runtime imports, so the UI bundle and the preview engine can import it safely.
 
 export type PlanKind = "study" | "project";
 export type ChapterStatus = "not_started" | "in_progress" | "done" | "skipped";
@@ -169,6 +169,8 @@ export interface PlanSummary {
   chapterCount: number;
   chapterProgress: Progress;
   ticketProgress: Progress;
+  /** The progress that counts for this plan type: sections (study) or tickets done (project). */
+  progress: Progress;
   appCount: number;
   minutes: number;
   currentChapter?: { id: string; title: string };
@@ -192,47 +194,57 @@ export interface MicroAppSummary {
   updatedAt: string;
 }
 
-export interface DashboardView {
-  view: "dashboard";
+export interface PlanRef {
+  id: string;
+  key: string;
+  title: string;
+}
+
+/** Tabs inside a plan. Study: chapters, apps, original, time. Project: board, milestones, apps, original. */
+export type PlanTab = "chapters" | "time" | "board" | "milestones" | "apps" | "original";
+
+/** The plan list: shown when no plan is named and there are 0 or 2+ plans. */
+export interface PlansView {
+  view: "plans";
   plans: PlanSummary[];
-  recentApps: MicroAppSummary[];
-  activity: Activity[];
+  /** Micro apps that belong to no plan. */
+  unlinkedApps: number;
 }
 
 export interface PlanDetailView {
   view: "plan";
+  /** All active plans, for the plan menu. */
+  plans: PlanRef[];
   plan: PlanSummary & {
     source?: PlanSource;
     tags: string[];
     columns: BoardColumn[];
   };
   chapters: ChapterView[];
+  /** Study plans only. */
   sessions: StudySession[];
   apps: MicroAppSummary[];
-  focusChapterId?: string;
-  /** Tab to open first: "chapters" (default) or "original". */
-  tab?: string;
-}
-
-export interface BoardView {
-  view: "board";
-  plans: { id: string; key: string; title: string }[];
-  plan?: { id: string; key: string; title: string; chapters: { id: string; title: string }[] };
-  columns: BoardColumn[];
+  /** Project plans only. All tickets; the board filter is applied in the view. */
   tickets: Ticket[];
+  tab: PlanTab;
+  focusChapterId?: string;
+  /** Board tab: the ticket filter. */
   filter?: string;
+  /** Apps tab: the search text. */
+  query?: string;
 }
 
+/** Micro apps that belong to no plan, or (with query) a search of all micro apps. */
 export interface LibraryView {
   view: "library";
-  plans: { id: string; key: string; title: string }[];
+  plans: PlanRef[];
   apps: MicroAppSummary[];
-  planId?: string;
   query?: string;
 }
 
 export interface MicroAppView {
   view: "app";
+  plans: PlanRef[];
   app: MicroAppSummary & { description: string };
   version: MicroAppVersion;
   versions: { version: number; note: string; createdAt: string }[];
@@ -240,4 +252,19 @@ export interface MicroAppView {
   contentOmitted?: boolean;
 }
 
-export type AnyView = DashboardView | PlanDetailView | BoardView | LibraryView | MicroAppView;
+export type AnyView = PlansView | PlanDetailView | LibraryView | MicroAppView;
+
+/** What the board and the ticket editor need. Made from a project plan's view. */
+export interface BoardData {
+  plan: { id: string; key: string; title: string; chapters: { id: string; title: string }[] };
+  columns: BoardColumn[];
+  tickets: Ticket[];
+}
+
+export function boardData(v: PlanDetailView): BoardData {
+  return {
+    plan: { id: v.plan.id, key: v.plan.key, title: v.plan.title, chapters: v.chapters.map((c) => ({ id: c.id, title: c.title })) },
+    columns: v.plan.columns,
+    tickets: v.tickets,
+  };
+}

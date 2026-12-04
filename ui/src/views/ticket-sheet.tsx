@@ -23,22 +23,35 @@ import { Textarea } from "@/components/ui/textarea"
 import { KeyBadge } from "@/components/cv"
 import { useBridge } from "@/bridge"
 import { dateTime } from "@/format"
-import type { BoardView, Ticket, TicketPriority, TicketType } from "@/types"
+import type { BoardData, Ticket, TicketPriority, TicketType } from "@/types"
 
 const TYPES: TicketType[] = ["task", "story", "bug", "study", "spike"]
 const PRIORITIES: TicketPriority[] = ["highest", "high", "medium", "low", "lowest"]
 const NONE = "__none__"
 
-export function TicketSheet({ open, onOpenChange, ticket, board }: { open: boolean; onOpenChange: (o: boolean) => void; ticket: Ticket | null; board: BoardView }) {
+export function TicketSheet({
+  open,
+  onOpenChange,
+  ticket,
+  board,
+  chapterId,
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  ticket: Ticket | null
+  board: BoardData
+  /** New ticket: the milestone to link it to. */
+  chapterId?: string
+}) {
   const b = useBridge()
-  const plan = board.plan!
+  const plan = board.plan
   const isNew = !ticket
   const [title, setTitle] = useState(ticket?.title ?? "")
   const [description, setDescription] = useState(ticket?.description ?? "")
   const [status, setStatus] = useState(ticket?.status ?? board.columns.find((c) => c.id === "todo")?.id ?? board.columns[0]?.id ?? "")
   const [type, setType] = useState<TicketType>(ticket?.type ?? "task")
   const [priority, setPriority] = useState<TicketPriority>(ticket?.priority ?? "medium")
-  const [chapter, setChapter] = useState(ticket?.chapterId ?? NONE)
+  const [chapter, setChapter] = useState(ticket?.chapterId ?? chapterId ?? NONE)
   const [points, setPoints] = useState(ticket?.points?.toString() ?? "")
   const [labels, setLabels] = useState(ticket?.labels.join(", ") ?? "")
   const [due, setDue] = useState(ticket?.due ?? "")
@@ -205,13 +218,13 @@ export function TicketSheet({ open, onOpenChange, ticket, board }: { open: boole
             <Field label="Points" id="t-points">
               <Input id="t-points" name="points" type="number" inputMode="decimal" min={0} step="any" autoComplete="off" value={points} onChange={(e) => setPoints(e.target.value)} placeholder="3…" className="tabular-nums" />
             </Field>
-            <Field label="Chapter" id="t-chapter" className="col-span-2">
+            <Field label="Milestone" id="t-chapter" className="col-span-2">
               <Select value={chapter} onValueChange={setChapter}>
                 <SelectTrigger id="t-chapter" className="w-full min-w-0">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NONE}>No chapter</SelectItem>
+                  <SelectItem value={NONE}>No milestone</SelectItem>
                   {plan.chapters.map((c, i) => (
                     <SelectItem key={c.id} value={c.id}>
                       {i + 1}. {c.title}
