@@ -3,13 +3,13 @@
 
 import { createContext, useContext } from "react"
 import type { App, McpUiHostContext } from "@modelcontextprotocol/ext-apps"
-import type { AnyView } from "@/types"
+import type { AnyView, PlanTab } from "@/types"
 
+/** A screen to load with the ui_view tool. With no plan, the server opens the only plan or shows the plan list. */
 export type ViewRequest =
-  | { view: "dashboard" }
-  | { view: "plan"; plan: string; chapter?: string }
-  | { view: "board"; plan?: string; filter?: string }
-  | { view: "library"; plan?: string; query?: string; format?: string }
+  | { view: "plans" }
+  | { view: "plan"; plan?: string; tab?: PlanTab; chapter?: string; filter?: string; query?: string }
+  | { view: "library"; query?: string }
   | { view: "app"; app: string; version?: number }
 
 export interface Bridge {
@@ -20,6 +20,8 @@ export interface Bridge {
   navigate(req: ViewRequest): Promise<void>
   /** Load the current view again (after a change). */
   refresh(): Promise<void>
+  /** Switch the tab of the open plan. No server call: the plan view holds the data of all tabs. */
+  setTab(tab: PlanTab): void
   /** Call a server tool. Throws with the tool's message on error. */
   call<T = unknown>(name: string, args: Record<string, unknown>): Promise<T>
   /** Change data, then refresh the view. Shows a toast on error. Returns true on success. */
@@ -48,14 +50,12 @@ export function resultText(r: { content?: Array<{ type: string; text?: string }>
 
 export function requestFor(v: AnyView): ViewRequest {
   switch (v.view) {
-    case "dashboard":
-      return { view: "dashboard" }
+    case "plans":
+      return { view: "plans" }
     case "plan":
-      return { view: "plan", plan: v.plan.id }
-    case "board":
-      return { view: "board", plan: v.plan?.id, filter: v.filter }
+      return { view: "plan", plan: v.plan.id, tab: v.tab, filter: v.filter, query: v.query }
     case "library":
-      return { view: "library", plan: v.planId, query: v.query }
+      return { view: "library", query: v.query }
     case "app":
       return { view: "app", app: v.app.id, version: v.version.version }
   }

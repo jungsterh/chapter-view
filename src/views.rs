@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::model::*;
-use crate::service::{Result, find_app, find_plan, user};
+use crate::service::{Result, find_app, find_chapter, find_plan, user};
 
 pub fn chapter_progress(ch: &Chapter) -> Progress {
     if ch.status == ChapterStatus::Skipped {
@@ -43,6 +43,8 @@ fn sorted_chapters(plan: &Plan) -> Vec<&Chapter> {
 pub fn summarize_plan(db: &Database, plan: &Plan) -> PlanSummary {
     let ordered = sorted_chapters(plan);
     let current = ordered.iter().find(|c| c.status == ChapterStatus::InProgress).or_else(|| ordered.iter().find(|c| c.status == ChapterStatus::NotStarted));
+    let chapter_progress = plan_chapter_progress(plan);
+    let ticket_progress = plan_ticket_progress(db, plan);
     PlanSummary {
         id: plan.id.clone(),
         key: plan.key.clone(),
@@ -50,8 +52,12 @@ pub fn summarize_plan(db: &Database, plan: &Plan) -> PlanSummary {
         kind: plan.kind,
         description: plan.description.clone(),
         chapter_count: plan.chapters.len(),
-        chapter_progress: plan_chapter_progress(plan),
-        ticket_progress: plan_ticket_progress(db, plan),
+        chapter_progress,
+        ticket_progress,
+        progress: match plan.kind {
+            PlanKind::Study => chapter_progress,
+            PlanKind::Project => ticket_progress,
+        },
         app_count: db.apps.iter().filter(|a| a.plan_id.as_deref() == Some(&plan.id)).count(),
         minutes: db.sessions.iter().filter(|s| s.plan_id == plan.id).map(|s| s.minutes).sum(),
         current_chapter: current.map(|c| IdTitle { id: c.id.clone(), title: c.title.clone() }),
@@ -80,7 +86,9 @@ pub fn summarize_app(db: &Database, a: &MicroApp) -> MicroAppSummary {
 }
 
 fn plan_refs(db: &Database) -> Vec<PlanRef> {
-    db.plans.iter().filter(|p| !p.archived).map(|p| PlanRef { id: p.id.clone(), key: p.key.clone(), title: p.title.clone() }).collect()
+    let mut live: Vec<&Plan> = db.plans.iter().filter(|p| !p.archived).collect();
+    live.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    live.into_iter().map(|p| PlanRef { id: p.id.clone(), key: p.key.clone(), title: p.title.clone() }).collect()
 }
 
 fn apps_sorted(mut apps: Vec<&MicroApp>) -> Vec<&MicroApp> {
@@ -88,22 +96,83 @@ fn apps_sorted(mut apps: Vec<&MicroApp>) -> Vec<&MicroApp> {
     apps
 }
 
-pub fn dashboard_view(db: &Database, include_archived: bool) -> View {
+/// The plan list: one row per plan, newest first.
+pub fn plans_view(db: &Database, include_archived: bool) -> View {
     let mut plans: Vec<&Plan> = db.plans.iter().filter(|p| include_archived || !p.archived).collect();
     plans.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    View::Dashboard {
-        plans: plans.into_iter().map(|p| summarize_plan(db, p)).collect(),
-        recent_apps: apps_sorted(db.apps.iter().collect()).into_iter().take(12).map(|a| summarize_app(db, a)).collect(),
-        activity: db.activity.iter().take(20).cloned().collect(),
+    View::Plans { plans: plans.into_iter().map(|p| summarize_plan(db, p)).collect(), unlinked_apps: db.apps.iter().filter(|a| a.plan_id.is_none()).count() }
+}
+
+/// The plan to open when none is named: the only active plan, if there is exactly one.
+pub fn only_plan_id(db: &Database) -> Option<String> {
+    let mut live = db.plans.iter().filter(|p| !p.archived);
+    match (live.next(), live.next()) {
+        (Some(p), None) => Some(p.id.clone()),
+        _ => None,
     }
 }
 
-pub fn plan_view(db: &Database, plan_ref: &str, focus_chapter_id: Option<String>) -> Result<View> {
+/// Does a ticket match the board filter? The filter is text in the title, or
+/// exactly a key, label, type or priority, or text in the title of the ticket's
+/// chapter (given as id and title). The view applies the same rule (ui/src/filter.ts).
+pub fn ticket_matches(t: &Ticket, chapter: Option<(&str, &str)>, filter: &str) -> bool {
+    let f = filter.trim().to_lowercase();
+    if f.is_empty() {
+        return true;
+    }
+    let word = |v: serde_json::Result<Value>| v.ok().and_then(|v| v.as_str().map(|s| s == f)).unwrap_or(false);
+    t.title.to_lowercase().contains(&f)
+        || t.key.to_lowercase() == f
+        || t.labels.iter().any(|l| l.to_lowercase() == f)
+        || word(serde_json::to_value(t.ticket_type))
+        || word(serde_json::to_value(t.priority))
+        || chapter.is_some_and(|(id, title)| title.to_lowercase().contains(&f) || id == f)
+}
+
+/// What to show inside a plan.
+#[derive(Debug, Default, Clone)]
+pub struct PlanOpen {
+    pub tab: Option<PlanTab>,
+    pub chapter: Option<String>,
+    pub filter: Option<String>,
+    pub query: Option<String>,
+    /// Only micro apps of this format / with this tag (older `show_library` filters).
+    pub format: Option<MicroAppFormat>,
+    pub tag: Option<String>,
+}
+
+fn non_empty(s: &Option<String>) -> Option<String> {
+    s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+}
+
+/// A plan on one of its tabs. Returns the view and a note when the asked-for tab
+/// does not exist for this plan type.
+pub fn plan_view(db: &Database, plan_ref: &str, o: &PlanOpen) -> Result<(View, Option<String>)> {
     let plan = &db.plans[find_plan(db, plan_ref)?];
+    let focus_chapter_id = o.chapter.as_deref().map(|c| find_chapter(plan, c).map(|ci| plan.chapters[ci].id.clone())).transpose()?;
+    let asked = o.tab.unwrap_or(PlanTab::default_for(plan.kind));
+    let mut tab = asked.for_kind(plan.kind);
+    if tab == PlanTab::Original && plan.source.is_none() {
+        tab = PlanTab::default_for(plan.kind);
+    }
+    let note = match (asked, plan.kind) {
+        (PlanTab::Board, PlanKind::Study) => Some(format!("{} is a study plan. Study plans have no board, so the chapters are shown.", plan.key)),
+        (PlanTab::Time, PlanKind::Project) => Some(format!("{} is a project plan. The time log is for study plans only.", plan.key)),
+        (PlanTab::Original, _) if plan.source.is_none() => Some(format!("{} has no original plan text.", plan.key)),
+        _ => None,
+    };
+
+    let study = plan.kind == PlanKind::Study;
     let dc = done_cols(plan);
-    let tickets: Vec<&Ticket> = db.tickets.iter().filter(|t| t.plan_id == plan.id).collect();
-    let sessions: Vec<&StudySession> = db.sessions.iter().filter(|s| s.plan_id == plan.id).collect();
+    let tickets: Vec<&Ticket> = if study { vec![] } else { db.tickets.iter().filter(|t| t.plan_id == plan.id).collect() };
+    let sessions: Vec<&StudySession> = if study { db.sessions.iter().filter(|s| s.plan_id == plan.id).collect() } else { vec![] };
     let apps: Vec<&MicroApp> = db.apps.iter().filter(|a| a.plan_id.as_deref() == Some(&plan.id)).collect();
+    let tag = non_empty(&o.tag);
+    let shown_apps: Vec<&MicroApp> = apps
+        .iter()
+        .copied()
+        .filter(|a| o.format.is_none_or(|f| a.format == f) && tag.as_ref().is_none_or(|t| a.tags.iter().any(|x| x.eq_ignore_ascii_case(t))))
+        .collect();
     let chapters = sorted_chapters(plan)
         .into_iter()
         .map(|c| {
@@ -118,71 +187,22 @@ pub fn plan_view(db: &Database, plan_ref: &str, focus_chapter_id: Option<String>
             }
         })
         .collect();
-    let mut recent_sessions: Vec<StudySession> = sessions.iter().rev().take(30).map(|s| (*s).clone()).collect();
-    recent_sessions.truncate(30);
-    let mut by_recent = apps.clone();
-    by_recent.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    Ok(View::Plan {
+    let recent_sessions: Vec<StudySession> = sessions.iter().rev().take(30).map(|s| (*s).clone()).collect();
+    let mut tickets: Vec<Ticket> = tickets.into_iter().cloned().collect();
+    tickets.sort_by_key(|t| t.rank);
+    let view = View::Plan {
+        plans: plan_refs(db),
         plan: PlanDetail { summary: summarize_plan(db, plan), source: plan.source.clone(), tags: plan.tags.clone(), columns: plan.columns.clone() },
         chapters,
         sessions: recent_sessions,
-        apps: by_recent.into_iter().map(|a| summarize_app(db, a)).collect(),
-        focus_chapter_id,
-        tab: None,
-    })
-}
-
-/// The most recently changed active plan, if any.
-pub fn latest_plan_id(db: &Database) -> Option<String> {
-    let mut live: Vec<&Plan> = db.plans.iter().filter(|p| !p.archived).collect();
-    live.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    live.first().map(|p| p.id.clone()).or_else(|| db.plans.first().map(|p| p.id.clone()))
-}
-
-pub fn board_view(db: &Database, plan_ref: Option<&str>, filter: Option<&str>) -> Result<View> {
-    let plans = plan_refs(db);
-    let pi = match plan_ref {
-        Some(r) => find_plan(db, r)?,
-        None => {
-            // No plan given: show the most recently changed plan.
-            let mut live: Vec<(usize, &Plan)> = db.plans.iter().enumerate().filter(|(_, p)| !p.archived).collect();
-            live.sort_by(|a, b| b.1.updated_at.cmp(&a.1.updated_at));
-            match live.first().map(|x| x.0).or(if db.plans.is_empty() { None } else { Some(0) }) {
-                Some(i) => i,
-                None => return Ok(View::Board { plans, plan: None, columns: vec![], tickets: vec![], filter: None }),
-            }
-        }
-    };
-    let plan = &db.plans[pi];
-    let mut tickets: Vec<Ticket> = db.tickets.iter().filter(|t| t.plan_id == plan.id).cloned().collect();
-    let filter = filter.map(str::trim).filter(|f| !f.is_empty());
-    if let Some(f) = filter {
-        let f = f.to_lowercase();
-        tickets.retain(|t| {
-            t.title.to_lowercase().contains(&f)
-                || t.key.to_lowercase() == f
-                || t.labels.iter().any(|l| l.to_lowercase() == f)
-                || serde_json::to_value(t.ticket_type).ok().and_then(|v| v.as_str().map(|s| s == f)).unwrap_or(false)
-                || serde_json::to_value(t.priority).ok().and_then(|v| v.as_str().map(|s| s == f)).unwrap_or(false)
-                || t.chapter_id
-                    .as_ref()
-                    .and_then(|cid| plan.chapters.iter().find(|c| &c.id == cid))
-                    .is_some_and(|c| c.title.to_lowercase().contains(&f) || c.id == f)
-        });
-    }
-    tickets.sort_by_key(|t| t.rank);
-    Ok(View::Board {
-        plans,
-        plan: Some(BoardPlan {
-            id: plan.id.clone(),
-            key: plan.key.clone(),
-            title: plan.title.clone(),
-            chapters: sorted_chapters(plan).into_iter().map(|c| IdTitle { id: c.id.clone(), title: c.title.clone() }).collect(),
-        }),
-        columns: plan.columns.clone(),
+        apps: apps_sorted(shown_apps).into_iter().map(|a| summarize_app(db, a)).collect(),
         tickets,
-        filter: filter.map(str::to_string),
-    })
+        tab,
+        focus_chapter_id,
+        filter: if study { None } else { non_empty(&o.filter) },
+        query: non_empty(&o.query),
+    };
+    Ok((view, note))
 }
 
 #[derive(Debug, Default, Clone, serde::Deserialize)]
@@ -193,33 +213,26 @@ pub struct LibraryFilter {
     pub tag: Option<String>,
 }
 
-pub fn library_view(db: &Database, f: &LibraryFilter) -> Result<View> {
-    let mut apps: Vec<&MicroApp> = db.apps.iter().collect();
-    let mut plan_id = None;
-    if let Some(p) = f.plan.as_deref().filter(|p| !p.is_empty()) {
-        let id = db.plans[find_plan(db, p)?].id.clone();
-        apps.retain(|a| a.plan_id.as_deref() == Some(&id));
-        plan_id = Some(id);
-    }
+/// Micro apps outside a plan. Without a search: the apps that belong to no plan.
+/// With query, format or tag: matching apps of all plans.
+pub fn library_view(db: &Database, f: &LibraryFilter) -> View {
+    let query = non_empty(&f.query);
+    let tag = non_empty(&f.tag);
+    let searching = query.is_some() || f.format.is_some() || tag.is_some();
+    let mut apps: Vec<&MicroApp> = db.apps.iter().filter(|a| searching || a.plan_id.is_none()).collect();
     if let Some(fmt) = f.format {
         apps.retain(|a| a.format == fmt);
     }
-    if let Some(tag) = &f.tag {
+    if let Some(tag) = &tag {
         apps.retain(|a| a.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)));
     }
-    let query = f.query.as_deref().map(str::trim).filter(|q| !q.is_empty());
-    if let Some(q) = query {
+    if let Some(q) = &query {
         let q = q.to_lowercase();
         apps.retain(|a| {
             a.title.to_lowercase().contains(&q) || a.description.to_lowercase().contains(&q) || a.tags.iter().any(|t| t.to_lowercase().contains(&q))
         });
     }
-    Ok(View::Library {
-        plans: plan_refs(db),
-        apps: apps_sorted(apps).into_iter().map(|a| summarize_app(db, a)).collect(),
-        plan_id,
-        query: query.map(str::to_string),
-    })
+    View::Library { plans: plan_refs(db), apps: apps_sorted(apps).into_iter().map(|a| summarize_app(db, a)).collect(), query }
 }
 
 pub fn micro_app_view(db: &Database, r: &str, version: Option<u32>, with_content: bool) -> Result<View> {
@@ -242,6 +255,7 @@ pub fn micro_app_view(db: &Database, r: &str, version: Option<u32>, with_content
         version.content = String::new();
     }
     Ok(View::App {
+        plans: plan_refs(db),
         app: summarize_app(db, app),
         version,
         versions: app.versions.iter().map(|x| VersionInfo { version: x.version, note: x.note.clone(), created_at: x.created_at.clone() }).collect(),
@@ -249,82 +263,155 @@ pub fn micro_app_view(db: &Database, r: &str, version: Option<u32>, with_content
     })
 }
 
+/// A request for a screen, from the `open` tool, the view itself (`ui_view`) or an older tool.
+#[derive(Debug, Default, Clone, serde::Deserialize)]
+pub struct ViewRequest {
+    /// plans, chapters, milestones, board, apps, original, time, app or plan.
+    /// Older names: dashboard (= plans), library (= apps).
+    pub view: Option<String>,
+    pub plan: Option<String>,
+    #[serde(default, deserialize_with = "crate::service::de_opt_ref")]
+    pub chapter: Option<String>,
+    /// With view=plan: the tab inside the plan.
+    pub tab: Option<String>,
+    pub filter: Option<String>,
+    pub query: Option<String>,
+    pub format: Option<MicroAppFormat>,
+    /// Micro apps with this tag (older `show_library` tool).
+    pub tag: Option<String>,
+    pub app: Option<String>,
+    pub version: Option<u32>,
+}
+
+fn parse_tab(s: &str) -> Result<PlanTab> {
+    match s {
+        "plan" | "" => user("plan is not a tab."),
+        _ => serde_json::from_value(Value::String(s.to_string()))
+            .or_else(|_| user(format!("Unknown tab \"{s}\". Use chapters, milestones, board, apps, original or time."))),
+    }
+}
+
+/// Pick the screen for a request. Returns the view and a note for the model.
+///
+/// With no plan named: the only plan opens on its first tab; with 0 or 2+
+/// plans the plan list shows, so the user picks.
+pub fn resolve(db: &Database, r: &ViewRequest, with_app_content: bool) -> Result<(View, Option<String>)> {
+    let default = if r.app.is_some() { "app" } else { "plan" };
+    let view = r.view.as_deref().map(str::trim).filter(|v| !v.is_empty()).unwrap_or(default);
+    let tab = match view {
+        "app" => {
+            let Some(app) = &r.app else { return user("Give app (id or title) to open a micro app.") };
+            return Ok((micro_app_view(db, app, r.version, with_app_content)?, None));
+        }
+        "plans" | "dashboard" => return Ok((plans_view(db, false), None)),
+        "apps" | "library" if non_empty(&r.plan).is_none() => {
+            let f = LibraryFilter { plan: None, query: r.query.clone(), format: r.format, tag: r.tag.clone() };
+            return Ok((library_view(db, &f), None));
+        }
+        "plan" => r.tab.as_deref().map(parse_tab).transpose()?,
+        "apps" | "library" => Some(PlanTab::Apps),
+        "chapters" => Some(PlanTab::Chapters),
+        other => Some(
+            parse_tab(other).or_else(|_| user(format!("Unknown view \"{other}\". Use plans, chapters, milestones, board, apps, original, time or app.")))?,
+        ),
+    };
+    let pid = match non_empty(&r.plan) {
+        Some(p) => db.plans[find_plan(db, &p)?].id.clone(),
+        None => match only_plan_id(db) {
+            Some(id) => id,
+            None => {
+                let v = plans_view(db, false);
+                let note = match &v {
+                    View::Plans { plans, .. } if !plans.is_empty() => {
+                        Some("There is more than one plan, so the plan list is shown. Give plan to open one.".to_string())
+                    }
+                    _ => None,
+                };
+                return Ok((v, note));
+            }
+        },
+    };
+    plan_view(db, &pid, &PlanOpen { tab, chapter: r.chapter.clone(), filter: r.filter.clone(), query: r.query.clone(), format: r.format, tag: r.tag.clone() })
+}
+
 // ---------------------------------------------------------------- text for the model
+
+fn kind_word(k: PlanKind) -> &'static str {
+    match k {
+        PlanKind::Study => "study",
+        PlanKind::Project => "project",
+    }
+}
+
+fn progress_text(p: &PlanSummary) -> String {
+    match p.kind {
+        PlanKind::Study => format!("{} ({}/{} chapters done)", p.chapter_progress.pct(), p.chapter_progress.done, p.chapter_progress.total),
+        PlanKind::Project => format!("{} ({}/{} tickets done)", p.ticket_progress.pct(), p.ticket_progress.done, p.ticket_progress.total),
+    }
+}
 
 pub fn describe(view: &View) -> String {
     match view {
-        View::Dashboard { plans, recent_apps, .. } => {
+        View::Plans { plans, unlinked_apps } => {
+            let loose = if *unlinked_apps > 0 { format!("\n{unlinked_apps} micro app(s) belong to no plan.") } else { String::new() };
             if plans.is_empty() {
-                return "No plans yet. Create one with create_plan.".into();
+                return format!("No plans yet. Create one with save_plan.{loose}");
             }
             let lines: Vec<String> = plans
                 .iter()
                 .map(|p| {
                     format!(
-                        "- {} \"{}\" ({}): chapters {} ({}/{} done), tickets {}/{} done, {} micro app(s){}",
+                        "- {} \"{}\" ({}): {}, {} micro app(s){}",
                         p.key,
                         p.title,
-                        if p.kind == PlanKind::Study { "study" } else { "project" },
-                        p.chapter_progress.pct(),
-                        p.chapter_progress.done,
-                        p.chapter_progress.total,
-                        p.ticket_progress.done,
-                        p.ticket_progress.total,
+                        kind_word(p.kind),
+                        progress_text(p),
                         p.app_count,
-                        p.current_chapter.as_ref().map(|c| format!(", current chapter: {}", c.title)).unwrap_or_default()
+                        p.current_chapter.as_ref().map(|c| format!(", up next: {}", c.title)).unwrap_or_default()
                     )
                 })
                 .collect();
-            let apps = if recent_apps.is_empty() {
-                String::new()
-            } else {
-                format!("\nRecent micro apps: {}", recent_apps.iter().map(|a| format!("\"{}\" ({})", a.title, a.id)).collect::<Vec<_>>().join(", "))
-            };
-            format!("Plans:\n{}{apps}", lines.join("\n"))
+            format!("Plans:\n{}{loose}", lines.join("\n"))
         }
-        View::Plan { plan, chapters, .. } => {
+        View::Plan { plan, chapters, apps, tickets, tab, filter, .. } => {
             let p = &plan.summary;
-            let ch: Vec<String> = chapters
-                .iter()
-                .enumerate()
-                .map(|(i, c)| {
-                    format!(
-                        "{}. {} [{}] {}/{} sections, {}/{} tickets (id {})",
-                        i + 1,
-                        c.chapter.title,
-                        c.chapter.status.as_str(),
-                        c.progress.done,
-                        c.progress.total,
-                        c.tickets_done,
-                        c.ticket_count,
-                        c.chapter.id
-                    )
-                })
-                .collect();
-            format!(
-                "Plan {} \"{}\". Progress {}. Tickets {}/{} done.\nChapters:\n{}",
-                p.key,
-                p.title,
-                p.chapter_progress.pct(),
-                p.ticket_progress.done,
-                p.ticket_progress.total,
-                ch.join("\n")
-            )
+            let study = p.kind == PlanKind::Study;
+            let mut out =
+                vec![format!("Plan {} \"{}\" ({}). Progress {}. Showing the {} tab.", p.key, p.title, kind_word(p.kind), progress_text(p), tab.as_str())];
+            out.push(if study { "Chapters:".into() } else { "Milestones:".into() });
+            for (i, c) in chapters.iter().enumerate() {
+                let detail = if study {
+                    format!("{}/{} sections", c.progress.done, c.progress.total)
+                } else {
+                    format!("{}/{} tickets done", c.tickets_done, c.ticket_count)
+                };
+                out.push(format!("{}. {} [{}] {detail} (id {})", i + 1, c.chapter.title, c.chapter.status.as_str(), c.chapter.id));
+            }
+            if !study {
+                let full = &plan.columns;
+                let shown: Vec<&Ticket> = tickets
+                    .iter()
+                    .filter(|t| {
+                        let ch =
+                            chapters.iter().find(|c| t.chapter_id.as_deref() == Some(&c.chapter.id)).map(|c| (c.chapter.id.as_str(), c.chapter.title.as_str()));
+                        filter.as_deref().is_none_or(|f| ticket_matches(t, ch, f))
+                    })
+                    .collect();
+                out.push(format!("Board{}:", filter.as_ref().map(|f| format!(" (filter: {f})")).unwrap_or_default()));
+                for c in full {
+                    let ts: Vec<String> = shown.iter().filter(|t| t.status == c.id).map(|t| format!("{} {}", t.key, t.title)).collect();
+                    out.push(format!("{} ({}): {}", c.name, ts.len(), if ts.is_empty() { "-".into() } else { ts.join("; ") }));
+                }
+            }
+            if !apps.is_empty() {
+                out.push(format!("Micro apps: {}", apps.iter().map(|a| format!("\"{}\" ({})", a.title, a.id)).collect::<Vec<_>>().join(", ")));
+            }
+            out.join("\n")
         }
-        View::Board { plan, columns, tickets, filter, .. } => {
-            let Some(plan) = plan else { return "No plans yet, so the board is empty. Create one with create_plan.".into() };
-            let cols: Vec<String> = columns
-                .iter()
-                .map(|c| {
-                    let ts: Vec<String> = tickets.iter().filter(|t| t.status == c.id).map(|t| format!("{} {}", t.key, t.title)).collect();
-                    format!("{} ({}): {}", c.name, ts.len(), if ts.is_empty() { "-".into() } else { ts.join("; ") })
-                })
-                .collect();
-            format!("Board of {} \"{}\"{}.\n{}", plan.key, plan.title, filter.as_ref().map(|f| format!(" (filter: {f})")).unwrap_or_default(), cols.join("\n"))
-        }
-        View::Library { apps, .. } => {
+        View::Library { apps, query, .. } => {
+            let what = if query.is_some() { "Micro apps that match" } else { "Micro apps without a plan" };
             if apps.is_empty() {
-                return "The micro app library is empty. Save one with save_micro_app.".into();
+                return format!("{what}: none.");
             }
             let lines: Vec<String> = apps
                 .iter()
@@ -340,7 +427,7 @@ pub fn describe(view: &View) -> String {
                     )
                 })
                 .collect();
-            format!("Micro apps ({}):\n{}", apps.len(), lines.join("\n"))
+            format!("{what} ({}):\n{}", apps.len(), lines.join("\n"))
         }
         View::App { app, version, versions, .. } => {
             format!("Micro app \"{}\" ({}, version {} of {}, id {}).", app.title, app.format.as_str(), version.version, versions.len(), app.id)
@@ -353,19 +440,23 @@ pub fn describe(view: &View) -> String {
 pub fn export_plan_markdown(db: &Database, plan_ref: &str, include_original: bool) -> Result<String> {
     let plan = &db.plans[find_plan(db, plan_ref)?];
     let s = summarize_plan(db, plan);
-    let tickets: Vec<&Ticket> = db.tickets.iter().filter(|t| t.plan_id == plan.id).collect();
+    // Same as the view: study plans have no tickets (old hidden ones stay out), project plans no time log.
+    let study = plan.kind == PlanKind::Study;
+    let tickets: Vec<&Ticket> = if study { vec![] } else { db.tickets.iter().filter(|t| t.plan_id == plan.id).collect() };
     let col_name = |id: &str| plan.columns.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_else(|| id.to_string());
     let mut out: Vec<String> = vec![];
     out.push(format!("# {}\n", plan.title));
-    out.push(format!(
-        "Key: {} · Kind: {} · Chapters: {} · Tickets: {}/{} done · Time: {} min\n",
-        plan.key,
-        if plan.kind == PlanKind::Study { "study" } else { "project" },
-        s.chapter_progress.pct(),
-        s.ticket_progress.done,
-        s.ticket_progress.total,
-        s.minutes
-    ));
+    out.push(if study {
+        format!("Key: {} · Kind: study · Chapters: {} · Time: {} min\n", plan.key, s.chapter_progress.pct(), s.minutes)
+    } else {
+        format!(
+            "Key: {} · Kind: project · Milestones: {} · Tickets: {}/{} done\n",
+            plan.key,
+            s.chapter_progress.pct(),
+            s.ticket_progress.done,
+            s.ticket_progress.total
+        )
+    });
     if !plan.description.is_empty() {
         out.push(format!("{}\n", plan.description));
     }

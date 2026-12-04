@@ -123,21 +123,31 @@ class Mcp:
         return res
 
 
+TIMER_APP = """<!doctype html><html><body style="font-family:system-ui;display:grid;place-items:center;min-height:90vh">
+<div style="text-align:center"><h2>Pomodoro Timer</h2><p id="t">25:00</p><button id="s">Start</button></div>
+<script>let n=1500,i;s.onclick=()=>{clearInterval(i);i=setInterval(()=>{n--;t.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')},1000)}</script></body></html>"""
+
+
 def seed(m: "Mcp") -> str:
-    """Fill a fresh server with demo data. Returns the quiz micro app id."""
-    m.tool("save_plan", {"source": PLAN_MD, "createTickets": "sections", "tags": ["rust", "backend"]})
+    """Fill a fresh server with demo data: a study plan (LR), a project plan (WEB) and
+    micro apps. Returns the quiz micro app id."""
+    m.tool("save_plan", {"source": PLAN_MD, "tags": ["rust", "backend"]})
     m.tool("save_plan", {"title": "Portfolio Website", "kind": "project", "key": "WEB", "description": "Personal site with a blog and project pages.",
-                           "chapters": [{"title": "Design", "sections": ["Wireframes", "Color palette"]}, {"title": "Build", "sections": ["Layout", "Blog engine"]}, {"title": "Launch"}],
-                           "createTickets": "chapters"})
+                           "chapters": [{"title": "Design", "sections": ["Wireframes", "Color palette"]},
+                                        {"title": "Build", "sections": ["Page layout", "Blog engine", "Contact form"]},
+                                        {"title": "Launch", "sections": ["Domain and hosting", "Analytics"]}],
+                           "createTickets": "sections"})
     m.tool("update_progress", {"plan": "LR", "chapter": 2, "completeSections": [1], "appendNote": "Moves transfer ownership; Copy types are copied."})
-    m.tool("update_tickets", {"update": [{"ticket": "LR-2", "status": "in progress"}, {"ticket": "LR-5", "status": "review", "priority": "high", "labels": ["exam"]}]})
-    m.tool("update_tickets", {"plan": "LR", "create": [{"title": "Fix lifetime error in exercise 4", "type": "bug", "priority": "highest", "chapter": 2, "due": "2026-12-05"}]})
+    m.tool("update_progress", {"plan": "WEB", "chapter": 1, "completeSections": [1]})
+    m.tool("update_tickets", {"update": [{"ticket": "WEB-2", "status": "in progress"}, {"ticket": "WEB-3", "status": "review", "priority": "high", "labels": ["mobile"]}]})
+    m.tool("update_tickets", {"plan": "WEB", "create": [{"title": "Fix broken nav on small screens", "type": "bug", "priority": "highest", "chapter": 2, "due": "2026-12-05"}]})
     m.tool("update_progress", {"plan": "LR", "chapter": 1, "minutes": 45})
     m.tool("update_progress", {"plan": "LR", "chapter": 2, "minutes": 30, "timeNote": "borrowing"})
     quiz = m.tool("save_micro_app", {"title": "Borrow Checker Quiz", "content": COUNTER_APP, "plan": "LR", "chapter": "2", "tags": ["quiz"], "description": "Quick self-test on references."})
     quiz_id = quiz["structuredContent"]["app"]["id"]
     m.tool("save_micro_app", {"title": "Ownership Diagram", "content": SVG_APP, "plan": "LR", "chapter": "2", "pinned": True})
     m.tool("save_micro_app", {"title": "Ownership Cheat Sheet", "content": NOTES_MD, "plan": "LR", "chapter": "Ownership"})
+    m.tool("save_micro_app", {"title": "Pomodoro Timer", "content": TIMER_APP, "description": "25-minute focus timer."})
     return quiz_id
 
 
@@ -233,56 +243,74 @@ def main() -> int:
                 page.wait_for_timeout(150)
                 page.locator("#frame").screenshot(path=str(shots / f"{name}.png"))
 
-            # ---------------- dashboard
-            print("dashboard")
+            # ---------------- plan list (2 plans, none named)
+            print("plan list")
             ctx, page, f = open_view("open")
             expect(f.get_by_role("heading", name="Your Plans")).to_be_visible()
             expect(f.get_by_text("Learn Rust").first).to_be_visible()
             expect(f.get_by_text("Portfolio Website").first).to_be_visible()
-            expect(f.get_by_text("Borrow Checker Quiz").first).to_be_visible()
-            check("dashboard renders plans and micro apps", True)
-            check("auto-resize reports height", page.evaluate("window.__host.height") > 300, str(page.evaluate("window.__host.height")))
-            check("view tells the model what is shown", any("dashboard" in json.dumps(x) for x in page.evaluate("window.__host.modelContext")))
-            shot(page, "01-dashboard")
+            expect(f.get_by_role("button", name="Apps Without a Plan")).to_be_visible()
+            check("no plan named and 2 plans: the plan list shows", True)
+            check("auto-resize reports height", page.evaluate("window.__host.height") > 200, str(page.evaluate("window.__host.height")))
+            check("view tells the model what is shown", any("plan list" in json.dumps(x) for x in page.evaluate("window.__host.modelContext")))
+            shot(page, "01-plan-list")
 
             # Claude integration: display modes, app tools, live refresh.
             caps = page.evaluate("window.__bridge.getAppCapabilities()")
             check("view offers inline and fullscreen (side panel)", set(caps.get("availableDisplayModes", [])) >= {"inline", "fullscreen"}, json.dumps(caps))
             names = page.evaluate("window.__bridge.listTools({}).then(r => r.tools.map(t => t.name))")
             check("view offers app tools to Claude", names == ["show_view", "refresh_view", "get_view_state"], str(names))
-            r = page.evaluate("window.__bridge.callTool({ name: 'show_view', arguments: { view: 'board', plan: 'LR' } })")
+            r = page.evaluate("window.__bridge.callTool({ name: 'show_view', arguments: { view: 'board', plan: 'WEB' } })")
             expect(f.get_by_role("region", name="Backlog column", exact=False)).to_be_visible()
             check("app tool show_view switches the open view", "board" in json.dumps(r).lower(), json.dumps(r)[:200])
+            page.evaluate("window.__bridge.callTool({ name: 'show_view', arguments: { view: 'plan', plan: 'WEB', tab: 'board', filter: 'bug' } })")
+            expect(f.locator("[data-ticket]")).to_have_count(1)
+            check("show_view with a tab keeps the board filter", True)
+            page.evaluate("window.__bridge.callTool({ name: 'show_view', arguments: { view: 'board', plan: 'WEB' } })")
+            expect(f.locator("[data-ticket]")).not_to_have_count(1)
             r = page.evaluate("window.__bridge.callTool({ name: 'get_view_state', arguments: {} })")
-            check("app tool get_view_state reports the screen", "Learn Rust" in json.dumps(r), json.dumps(r)[:200])
+            check("app tool get_view_state reports plan and tab", "Portfolio Website" in json.dumps(r) and "Board tab" in json.dumps(r), json.dumps(r)[:200])
             r = page.evaluate("window.__bridge.callTool({ name: 'show_view', arguments: { view: 'plan' } })")
             check("app tool explains bad input", r.get("isError") is True and "Give plan" in json.dumps(r), json.dumps(r)[:200])
-            m.tool("update_tickets", {"plan": "LR", "create": [{"title": "Added by Claude while the view is open", "status": "backlog"}]})
+            m.tool("update_tickets", {"plan": "WEB", "create": [{"title": "Added by Claude while the view is open", "status": "backlog"}]})
             expect(f.get_by_text("Added by Claude while the view is open")).to_be_visible(timeout=25000)
             check("open view picks up server changes by itself", True)
-            page.evaluate("window.__bridge.callTool({ name: 'show_view', arguments: { view: 'dashboard' } })")
-            expect(f.get_by_role("heading", name="Your Plans")).to_be_visible()
-            f.get_by_role("button", name="Download Backup").click()
+            f.get_by_role("tab", name="Milestones").click()
+            r = page.evaluate("window.__bridge.callTool({ name: 'get_view_state', arguments: {} })")
+            check("switching a tab tells Claude", "Milestones tab" in json.dumps(r), json.dumps(r)[:200])
+
+            # Plan menu: switch plan, all plans, backup.
+            f.get_by_role("button", name="Plan: WEB", exact=False).click()
+            f.get_by_role("menuitem", name="Learn Rust").click()
+            expect(f.get_by_role("tab", name="Chapters")).to_be_visible()
+            check("plan menu switches to another plan", f.get_by_role("tab", name="Board").count() == 0)
+            f.get_by_role("button", name="Plan: LR", exact=False).click()
+            f.get_by_role("menuitem", name="Download Backup").click()
             page.wait_for_timeout(500)
             dl = json.dumps(page.evaluate("window.__host.downloads"))
-            check("Download Backup gives a full JSON backup", "chapter-view-backup-" in dl and "Borrow Checker Quiz" in dl and "Clicks:" in dl, dl[:200])
-            f.get_by_role("button", name="Open Plan").first.click()
-            expect(f.get_by_role("tab", name="Chapters")).to_be_visible()
-            check("navigate dashboard → plan inside the widget", "ui_view" in page.evaluate("window.__host.toolCalls"))
+            check("Download Backup (plan menu) gives a full JSON backup", "chapter-view-backup-" in dl and "Borrow Checker Quiz" in dl and "Clicks:" in dl, dl[:200])
+            f.get_by_role("button", name="Plan: LR", exact=False).click()
+            f.get_by_role("menuitem", name="All Plans").click()
+            expect(f.get_by_role("heading", name="Your Plans")).to_be_visible()
+            f.get_by_role("button", name="Portfolio Website", exact=False).click()
+            expect(f.get_by_role("tab", name="Board", selected=True)).to_be_visible()
+            check("plan list row opens a project plan on its board", "ui_view" in page.evaluate("window.__host.toolCalls"))
             ctx.close()
 
-            # ---------------- plan
-            print("plan")
+            # ---------------- study plan
+            print("study plan")
             ctx, page, f = open_view("open", {"plan": "LR", "chapter": "2"})
             expect(f.get_by_role("heading", name="Learn Rust")).to_be_visible()
             expect(f.get_by_text("References and borrowing")).to_be_visible()
+            tabs = f.get_by_role("tab").all_inner_texts()
+            check("study plan tabs: Chapters, Apps, Original, Time Log", [t.split("\n")[0].strip().rstrip("0123456789").strip() for t in tabs] == ["Chapters", "Apps", "Original", "Time Log"], str(tabs))
             shot(page, "02-plan-chapters")
             f.get_by_label("References and borrowing").click()
             page.wait_for_function("window.__host.toolCalls.filter(n => n === 'update_progress').length >= 1", timeout=10000)
             page.wait_for_timeout(400)
-            board = m.tool("open", {"plan": "LR", "view": "board"})["structuredContent"]
-            t = next(x for x in board["tickets"] if x["title"] == "References and borrowing")
-            check("ticking a section moves its ticket to Done", t["status"] == "done", t["status"])
+            plan = m.tool("open", {"plan": "LR"})["structuredContent"]
+            sec = next(x for x in plan["chapters"][1]["sections"] if x["title"] == "References and borrowing")
+            check("ticking a section saves it", sec["done"] is True, json.dumps(sec))
             f.locator("li", has_text="Ownership and Borrowing").get_by_role("button", name="Study With Assistant").first.click()
             page.wait_for_timeout(300)
             msgs = page.evaluate("window.__host.messages")
@@ -290,33 +318,59 @@ def main() -> int:
             f.get_by_role("link", name="The Book").click()
             page.wait_for_timeout(200)
             check("resource links open through the host", "https://doc.rust-lang.org/book/" in page.evaluate("window.__host.links"))
-            f.get_by_role("tab", name="Original Plan").click()
-            expect(f.get_by_role("tabpanel", name="Original Plan").get_by_text("A six-week plan from zero to async services.")).to_be_visible()
+            f.get_by_role("tab", name="Original").click()
+            expect(f.get_by_role("tabpanel", name="Original").get_by_text("A six-week plan from zero to async services.")).to_be_visible()
             shot(page, "03-plan-original")
+            f.get_by_role("tab", name="Apps").click()
+            expect(f.get_by_role("heading", name="Chapter 2: Ownership and Borrowing")).to_be_visible()
+            check("Apps tab groups micro apps by chapter", f.get_by_text("Pomodoro Timer").count() == 0)
+            page.evaluate("window.__bridge.callTool({ name: 'show_view', arguments: { view: 'apps', plan: 'LR', query: 'diagram' } })")
+            expect(f.get_by_role("button", name="Borrow Checker Quiz", exact=True)).to_have_count(0)
+            expect(f.get_by_label("Search micro apps")).to_have_value("diagram")
+            check("a new apps search from Claude updates the open Apps tab, and the search box shows", True)
+            f.get_by_label("Search micro apps").fill("")
+            shot(page, "06-plan-apps")
+            f.get_by_role("button", name="Borrow Checker Quiz", exact=True).click()
+            inner = f.frame_locator("iframe[title='Borrow Checker Quiz']")
+            expect(inner.get_by_text("Can you have two mutable references at once?")).to_be_visible(timeout=10000)
+            f.get_by_role("button", name="Close", exact=True).click()
+            expect(f.get_by_role("tab", name="Apps", selected=True)).to_be_visible()
+            check("a micro app opens on top and closes back to the Apps tab", True)
             ctx.close()
 
-            # ---------------- board
+            # ---------------- project plan: board and milestones
             print("board")
-            ctx, page, f = open_view("open", {"plan": "LR", "view": "board"}, width=1100)
+            ctx, page, f = open_view("open", {"plan": "WEB"}, width=1100)
             expect(f.get_by_role("region", name="Backlog column", exact=False).first).to_be_visible()
+            tabs = f.get_by_role("tab").all_inner_texts()
+            check("project plan tabs: Board, Milestones, Apps, Original", [t.strip() for t in tabs] == ["Board", "Milestones", "Apps", "Original"], str(tabs))
             shot(page, "04-board")
-            card = f.locator("[data-ticket]", has_text="Slices").locator("button").first
+            f.get_by_role("button", name="Export Markdown").click()
+            page.wait_for_timeout(500)
+            dl = json.dumps(page.evaluate("window.__host.downloads"))
+            check("Export Markdown downloads the plan as a .md file", "WEB-portfolio-website.md" in dl and "- [x] Wireframes" in dl and "WEB-8 [To Do]" in dl, dl[:300])
+            card = f.locator("[data-ticket]", has_text="Blog engine").locator("button").first
             card.focus()
             page.keyboard.press("Alt+ArrowRight")
             page.wait_for_timeout(800)
-            board = m.tool("open", {"plan": "LR", "view": "board"})["structuredContent"]
-            t = next(x for x in board["tickets"] if x["title"] == "Slices")
+            board = m.tool("open", {"plan": "WEB"})["structuredContent"]
+            t = next(x for x in board["tickets"] if x["title"] == "Blog engine")
             check("keyboard Alt+→ moves a ticket", t["status"] == "todo", t["status"])
 
-            f.locator("[data-ticket]", has_text="Fix lifetime error").locator("button").first.click()
+            f.get_by_label("Filter tickets").fill("bug")
+            expect(f.locator("[data-ticket]")).to_have_count(1)
+            check("board filter works in the view", True)
+            f.get_by_role("button", name="Clear Filter").click()
+
+            f.locator("[data-ticket]", has_text="Fix broken nav").locator("button").first.click()
             expect(f.get_by_role("dialog")).to_be_visible()
-            f.get_by_label("Title").fill("Fix lifetime error in exercise 4 (struct refs)")
+            f.get_by_label("Title").fill("Fix broken nav on small screens (menu)")
             page.wait_for_timeout(200)
             shot(page, "05-ticket-editor")
             f.get_by_role("button", name="Save Ticket").click()
             page.wait_for_timeout(800)
-            board = m.tool("open", {"plan": "LR", "view": "board"})["structuredContent"]
-            check("ticket editor saves changes", any(x["title"].endswith("(struct refs)") for x in board["tickets"]))
+            board = m.tool("open", {"plan": "WEB"})["structuredContent"]
+            check("ticket editor saves changes", any(x["title"].endswith("(menu)") for x in board["tickets"]))
 
             f.get_by_role("button", name="New Ticket").click()
             f.get_by_role("button", name="Create Ticket").click()
@@ -327,7 +381,7 @@ def main() -> int:
             # Drag and drop. Headless Chrome cannot finish a native drag inside a
             # sandboxed (opaque-origin) iframe, so dispatch the same DragEvents the
             # browser would send. This runs the widget's real handlers.
-            src = f.locator("[data-ticket]", has_text="Control flow")
+            src = f.locator("[data-ticket]", has_text="Contact form")
             src.evaluate("""(el) => {
               const dt = new DataTransfer()
               const lane = [...document.querySelectorAll('section')].find(s => (s.getAttribute('aria-label')||'').startsWith('In Progress column')).querySelector('div.flex.min-h-12')
@@ -345,16 +399,28 @@ def main() -> int:
               }, 50))
             }""")
             page.wait_for_timeout(900)
-            board = m.tool("open", {"plan": "LR", "view": "board"})["structuredContent"]
-            t = next(x for x in board["tickets"] if x["title"] == "Control flow")
+            board = m.tool("open", {"plan": "WEB"})["structuredContent"]
+            t = next(x for x in board["tickets"] if x["title"] == "Contact form")
             check("drag and drop moves a ticket (saved on server)", t["status"] == "in_progress", t["status"])
+
+            f.get_by_role("tab", name="Milestones").click()
+            design = f.locator("li", has_text="Design").first
+            expect(design.get_by_text("WEB-2")).to_be_visible()
+            check("milestones show their tickets", True)
+            shot(page, "19-milestones")
+            f.get_by_label("Color palette").click()
+            page.wait_for_timeout(900)
+            board = m.tool("open", {"plan": "WEB"})["structuredContent"]
+            t = next(x for x in board["tickets"] if x["title"] == "Color palette")
+            check("ticking a milestone section moves its ticket to Done", t["status"] == "done", t["status"])
             ctx.close()
 
-            # ---------------- library and viewer
-            print("library")
+            # ---------------- apps without a plan, and the viewer
+            print("apps")
             ctx, page, f = open_view("open", {"view": "apps"})
-            expect(f.get_by_role("heading", name="Micro App Library")).to_be_visible()
-            shot(page, "06-library")
+            expect(f.get_by_role("heading", name="Apps Without a Plan")).to_be_visible()
+            expect(f.get_by_text("Pomodoro Timer")).to_be_visible()
+            check("apps without a plan are listed", f.get_by_text("Borrow Checker Quiz").count() == 0)
             ctx.close()
 
             print("viewer")
@@ -390,12 +456,13 @@ def main() -> int:
             expect(f.get_by_role("heading", name="Your Plans")).to_be_visible()
             theme = f.locator("html").get_attribute("data-theme")
             check("host dark theme is applied", theme == "dark", str(theme))
-            shot(page, "08-dashboard-dark")
+            shot(page, "08-plans-dark")
             ctx.close()
-            ctx, page, f = open_view("open", {"plan": "LR", "view": "board"}, theme="dark", width=1100)
+            ctx, page, f = open_view("open", {"plan": "WEB"}, theme="dark", width=1100)
+            expect(f.get_by_role("region", name="Backlog column", exact=False).first).to_be_visible()
             shot(page, "09-board-dark")
             ctx.close()
-            ctx, page, f = open_view("open", {"plan": "WEB"}, width=420)
+            ctx, page, f = open_view("open", {"plan": "WEB", "view": "milestones"}, width=420)
             expect(f.get_by_role("heading", name="Portfolio Website")).to_be_visible()
             shot(page, "10-plan-narrow")
             ctx.close()
@@ -409,8 +476,8 @@ def main() -> int:
 
             ctx, page, f = open_view("open", width=390, mobile=True)
             expect(f.get_by_role("heading", name="Your Plans")).to_be_visible()
-            no_overflow(f, "dashboard")
-            shot(page, "11-phone-dashboard")
+            no_overflow(f, "plan list")
+            shot(page, "11-phone-plans")
             ctx.close()
 
             ctx, page, f = open_view("open", {"plan": "LR", "chapter": "2"}, width=390, mobile=True)
@@ -421,7 +488,7 @@ def main() -> int:
             shot(page, "12-phone-plan")
             ctx.close()
 
-            ctx, page, f = open_view("open", {"plan": "LR", "view": "board"}, width=390, mobile=True)
+            ctx, page, f = open_view("open", {"plan": "WEB"}, width=390, mobile=True)
             expect(f.get_by_role("navigation", name="Columns")).to_be_visible()
             no_overflow(f, "board")
             shot(page, "13-phone-board")
@@ -431,13 +498,13 @@ def main() -> int:
             check("column chips scroll the board to a column", done_box is not None and done_box["x"] >= 0 and done_box["x"] + done_box["width"] <= 392, str(done_box))
             f.get_by_role("navigation", name="Columns").get_by_role("button", name="Backlog").tap()
             page.wait_for_timeout(600)
-            f.get_by_role("button", name="Move LR-7").tap()
+            f.get_by_role("button", name="Move WEB-7").tap()
             f.get_by_role("menuitem", name="Review").tap()
             page.wait_for_timeout(900)
-            board = m.tool("open", {"plan": "LR", "view": "board"})["structuredContent"]
-            t = next(x for x in board["tickets"] if x["key"] == "LR-7")
+            board = m.tool("open", {"plan": "WEB"})["structuredContent"]
+            t = next(x for x in board["tickets"] if x["key"] == "WEB-7")
             check("touch 'Move' menu moves a ticket", t["status"] == "review", t["status"])
-            f.locator("[data-ticket]", has_text="Generic functions").locator("button").first.tap()
+            f.locator("[data-ticket]", has_text="Domain and hosting").locator("button").first.tap()
             expect(f.get_by_role("dialog")).to_be_visible()
             sheet = f.get_by_role("dialog").bounding_box()
             check("ticket editor fills the phone width", sheet is not None and sheet["width"] >= 380, str(sheet))
@@ -452,9 +519,10 @@ def main() -> int:
             shot(page, "15-phone-micro-app")
             ctx.close()
 
-            ctx, page, f = open_view("open", {"view": "apps"}, width=390, mobile=True, theme="dark")
-            no_overflow(f, "library")
-            shot(page, "16-phone-library-dark")
+            ctx, page, f = open_view("open", {"plan": "LR", "view": "apps"}, width=390, mobile=True, theme="dark")
+            expect(f.get_by_text("Borrow Checker Quiz")).to_be_visible()
+            no_overflow(f, "apps tab")
+            shot(page, "16-phone-apps-dark")
             ctx.close()
 
             browser.close()

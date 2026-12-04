@@ -25,13 +25,14 @@ fn err(store: &Store, name: &str, args: Value) -> String {
 }
 
 #[test]
-fn study_plan_flow() {
+fn project_plan_flow() {
     let store = Store::memory();
 
     // Create from markdown, one ticket per section.
-    let r = run(&store, "create_plan", json!({ "source": PLAN_MD, "createTickets": "sections", "tags": ["rust"] }));
+    let r = run(&store, "create_plan", json!({ "source": PLAN_MD, "kind": "project", "createTickets": "sections", "tags": ["rust"] }));
     let sc = &r["structuredContent"];
     assert_eq!(sc["view"], "plan");
+    assert_eq!(sc["tab"], "board", "a project plan opens on its board");
     assert_eq!(sc["plan"]["key"], "LR");
     assert_eq!(sc["plan"]["title"], "Learn Rust");
     assert_eq!(sc["plan"]["description"], "A six-week plan.");
@@ -82,6 +83,7 @@ fn study_plan_flow() {
     // Time log moves a not-started chapter to in progress.
     run(&store, "log_study_session", json!({ "plan": "LR", "chapter": "3", "minutes": 25 }));
     let dash = run(&store, "open_dashboard", json!({}));
+    assert_eq!(dash["structuredContent"]["view"], "plans");
     assert_eq!(dash["structuredContent"]["plans"][0]["minutes"], 25);
     assert_eq!(dash["structuredContent"]["plans"][0]["currentChapter"]["title"], "Basics");
 
@@ -131,10 +133,18 @@ fn micro_apps_and_board_config() {
     let v1 = run(&store, "get_micro_app_source", json!({ "app": id, "version": 1 }));
     assert!(text(&v1).contains("<div id=app>"));
 
-    // Pin from the UI and filter the library.
+    // Pin from the UI and search the micro apps of all plans.
     run(&store, "ui_update_micro_app", json!({ "app": id, "pinned": true }));
     let lib = run(&store, "show_library", json!({ "format": "svg" }));
     assert_eq!(lib["structuredContent"]["apps"][0]["pinned"], true);
+    let lib = run(&store, "show_library", json!({ "tag": "TOOL" }));
+    assert_eq!(lib["structuredContent"]["apps"][0]["title"], "Color picker", "legacy tag filter still searches all plans");
+    let lib = run(&store, "show_library", json!({ "plan": "WEB", "format": "svg" }));
+    assert_eq!(lib["structuredContent"]["apps"].as_array().unwrap().len(), 1);
+    let lib = run(&store, "show_library", json!({ "plan": "WEB", "format": "html" }));
+    assert!(lib["structuredContent"]["apps"].as_array().unwrap().is_empty(), "plan-scoped library keeps the format filter");
+    let lib = run(&store, "show_library", json!({ "plan": "WEB", "tag": "other" }));
+    assert!(lib["structuredContent"]["apps"].as_array().unwrap().is_empty());
     let lib = run(&store, "show_library", json!({ "query": "nothing-like-this" }));
     assert!(lib["structuredContent"]["apps"].as_array().unwrap().is_empty());
 
@@ -160,6 +170,7 @@ fn micro_apps_and_board_config() {
     let r = run(&store, "delete_item", json!({ "kind": "plan", "ref": "WEB" }));
     assert!(text(&r).contains("Its micro apps stay"));
     let lib = run(&store, "show_library", json!({}));
+    assert_eq!(lib["structuredContent"]["view"], "library", "apps without a plan");
     assert_eq!(lib["structuredContent"]["apps"].as_array().unwrap().len(), 1);
     assert!(lib["structuredContent"]["apps"][0].get("planId").is_none());
 }
@@ -170,13 +181,14 @@ fn file_store_persists_and_rolls_back() {
     let file = dir.path().join("nested").join("data.json");
     {
         let store = Store::open(&file).unwrap();
-        run(&store, "create_plan", json!({ "source": "Week 1\n  setup\nWeek 2\n  build", "format": "outline" }));
+        run(&store, "create_plan", json!({ "source": "Week 1\n  setup\nWeek 2\n  build", "format": "outline", "kind": "project" }));
         // A failing call must not save half a change.
         let _ = err(&store, "create_tickets", json!({ "plan": "WEEK", "tickets": [{ "title": "ok" }, { "title": "bad", "status": "nope" }] }));
     }
     let store = Store::open(&file).unwrap();
     let board = run(&store, "show_board", json!({}));
-    assert_eq!(board["structuredContent"]["plan"]["chapters"].as_array().unwrap().len(), 2);
+    assert_eq!(board["structuredContent"]["tab"], "board");
+    assert_eq!(board["structuredContent"]["chapters"].as_array().unwrap().len(), 2);
     assert!(board["structuredContent"]["tickets"].as_array().unwrap().is_empty(), "rolled back");
 }
 
@@ -185,7 +197,7 @@ fn example_plans_import() {
     let store = Store::memory();
     for (file, chapters) in [("learn-rust.md", 4), ("website-launch.json", 3), ("exam-outline.txt", 3)] {
         let src = std::fs::read_to_string(format!("{}/examples/plans/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
-        let r = run(&store, "create_plan", json!({ "source": src, "createTickets": "sections" }));
+        let r = run(&store, "create_plan", json!({ "source": src }));
         assert_eq!(r["structuredContent"]["chapters"].as_array().unwrap().len(), chapters, "{file}");
     }
     let r = run(&store, "list_plans", json!({}));
@@ -204,4 +216,37 @@ fn log_line_has_no_user_content() {
     assert!(!line.contains("secret") && !line.contains("thesis") && !line.contains("private"), "user text leaked: {line}");
     let ok = call(&store, "open_dashboard", &json!({}));
     assert!(log_line("open_dashboard", &json!({}), &ok, std::time::Duration::from_millis(1)).contains("tool=open_dashboard ok"));
+}
+
+#[test]
+fn study_plans_have_no_tickets() {
+    let store = Store::memory();
+    // Asking for tickets on a study plan is refused with a clear message.
+    let e = err(&store, "create_plan", json!({ "source": PLAN_MD, "createTickets": "sections" }));
+    assert!(e.contains("Study plans have no board") && e.contains("kind"), "{e}");
+    run(&store, "create_plan", json!({ "source": PLAN_MD }));
+    let e = err(&store, "create_tickets", json!({ "plan": "LR", "tickets": [{ "title": "x" }] }));
+    assert!(e.contains("LR is a study plan"), "{e}");
+
+    // A study plan opens on its chapters; it has no board tab.
+    let v = run(&store, "show_board", json!({ "plan": "LR" }));
+    assert_eq!(v["structuredContent"]["tab"], "chapters");
+    assert!(text(&v).contains("Study plans have no board"), "{}", text(&v));
+
+    // Becoming a project plan gives it a board, and tickets work.
+    run(&store, "update_plan", json!({ "plan": "LR", "kind": "project" }));
+    run(&store, "create_tickets", json!({ "plan": "LR", "tickets": [{ "title": "Read chapter 1" }] }));
+    let v = run(&store, "show_plan", json!({ "plan": "LR" }));
+    assert_eq!(v["structuredContent"]["tab"], "board");
+    assert_eq!(v["structuredContent"]["tickets"].as_array().unwrap().len(), 1);
+
+    // Back to a study plan: the tickets are kept, but not shown.
+    run(&store, "update_plan", json!({ "plan": "LR", "kind": "study" }));
+    let v = run(&store, "show_plan", json!({ "plan": "LR" }));
+    assert!(v["structuredContent"]["tickets"].as_array().unwrap().is_empty());
+    assert_eq!(v["structuredContent"]["plan"]["progress"], v["structuredContent"]["plan"]["chapterProgress"], "study progress counts sections");
+    let all = text(&run(&store, "export", json!({})));
+    assert!(all.contains("Read chapter 1"), "the ticket is still stored");
+    let md = text(&run(&store, "export", json!({ "plan": "LR", "format": "markdown" })));
+    assert!(md.contains("Kind: study") && !md.contains("Read chapter 1"), "a study plan exports without tickets: {md}");
 }

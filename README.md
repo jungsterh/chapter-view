@@ -2,15 +2,20 @@
 
 An **MCP App** that keeps your study plans and project plans, their chapter layout, a Jira-like ticket board, and the interactive micro apps that the assistant makes in chat — all in one place, with an interactive UI inside the chat.
 
-- **Do not lose useful micro apps.** When the assistant makes a quiz, a calculator, a diagram or a cheat sheet, it saves it to your library, linked to the plan and chapter. Each change is a new version.
+- **Open straight to your plan.** The app opens the plan you work on, with one row of tabs. With no plan named and two or more plans, it shows a short plan list.
+- **Screens that fit the plan.** A **study plan** has Chapters (sections to tick, notes, study time), Apps, Original and a Time Log. A **project plan** has a Board, Milestones, Apps and Original. Only project plans have tickets.
+- **Do not lose useful micro apps.** When the assistant makes a quiz, a calculator, a diagram or a cheat sheet, it saves it to the plan's **Apps** tab, under its chapter. Each change is a new version.
+- **Take a plan to your project folder.** The **Export Markdown** button on each plan downloads it as a `.md` file: chapters or milestones with their ticks, tickets, notes and the original plan.
 - **Go back to the original plan.** The plan text you started with is kept unchanged, next to the live chapter layout.
-- **Move work on a board.** Chapter sections can become tickets. Drag a ticket to Done and its section is ticked (and the other way round).
+- **Move work on a board.** In a project plan, milestone sections can become tickets. Drag a ticket to Done and its section is ticked (and the other way round).
 
 Targets **Claude Desktop** first and **ChatGPT** second. The UI is responsive and works with touch, so it also runs in the Claude mobile apps (through a hosted server, see below).
 
-| Dashboard | Chapters | Board |
+| Plan list | Study plan: chapters | Project plan: board |
 |---|---|---|
-| ![Dashboard](docs/screenshots/01-dashboard.png) | ![Plan](docs/screenshots/02-plan-chapters.png) | ![Board](docs/screenshots/04-board.png) |
+| ![Plan list](docs/screenshots/01-plan-list.png) | ![Plan](docs/screenshots/02-plan-chapters.png) | ![Board](docs/screenshots/04-board.png) |
+| **Project plan: milestones** | **Apps tab** | **Original plan** |
+| ![Milestones](docs/screenshots/19-milestones.png) | ![Apps](docs/screenshots/06-plan-apps.png) | ![Original](docs/screenshots/03-plan-original.png) |
 | **Saved micro app** | **Ticket editor** | **Dark theme** |
 | ![Micro app](docs/screenshots/07-micro-app.png) | ![Ticket](docs/screenshots/05-ticket-editor.png) | ![Dark](docs/screenshots/09-board-dark.png) |
 | **Phone: board** | **Phone: plan** | **Phone: ticket** |
@@ -161,7 +166,7 @@ chapter-view uses three Claude features, so you do not need to ask for it again 
 
 - **Pin it.** `open` is a global entry point. Claude lists the app on the **Artifacts** page on claude.ai, where you open it without asking Claude and can pin it to the sidebar. After a deploy, refresh the tool list once: **Settings → Connectors → chapter-view → ⋯ → Refresh tools list**.
 - **Side panel.** Views ask to open in the side panel next to the conversation (`preferredDisplayMode: "fullscreen"`), so the app stays visible while you chat. A new chapter-view view replaces the one in the panel. On phones and in narrow windows the view opens full screen instead.
-- **Claude drives the open view.** The view gives Claude three app tools: `show_view` (switch to the dashboard, a plan, a board, the library or a micro app), `refresh_view` and `get_view_state`. So "show me the CV board" changes the open view instead of opening a new one.
+- **Claude drives the open view.** The view gives Claude three app tools: `show_view` (switch to the plan list, a plan and one of its tabs, a project board, a plan's micro apps or one micro app), `refresh_view` and `get_view_state`. So "show me the CV board" changes the open view instead of opening a new one.
 - **Live.** The open view reloads its data every 15 seconds while it is visible, and when you come back to it, so changes that Claude makes in the chat show up by themselves.
 
 These features need the unified Claude experience (chat and Cowork in one). Where they are not available, the views still work inline in the chat.
@@ -180,8 +185,8 @@ Claude sees 8 tools. Fewer tools means fewer wrong calls.
 
 | Tool | UI | What it does |
 |---|:-:|---|
-| `open` | ✓ | Show a screen: `plans`, `chapters`, `board`, `apps`, `original` (the plan text as first saved) or `app` (one micro app). All inputs are optional; it is also the pin-able entry point |
-| `save_plan` | ✓ | Create a plan from markdown, an outline, JSON or a chapter list (optional tickets per chapter or section), or change a plan when `plan` is given |
+| `open` | ✓ | Show a plan, on its first tab or on `chapters`, `milestones`, `board`, `apps`, `original` (the plan text as first saved) or `time`. With no plan: the only plan, or the plan list for 0 or 2+ plans. Also `plans`, `apps` with no plan (micro apps without a plan) and `app` (one micro app). All inputs are optional; it is also the pin-able entry point |
+| `save_plan` | ✓ | Create a plan (`kind` study or project) from markdown, an outline, JSON or a chapter list (project plans: optional tickets per chapter or section), or change a plan when `plan` is given |
 | `update_progress` | | Chapter status, tick sections, notes, resources, and study time, in one call |
 | `update_tickets` | | Create, change and move tickets, many in one call. A bad item does not stop the others |
 | `save_micro_app` | ✓ | Save generated output; with `app` set, add a new version |
@@ -197,7 +202,7 @@ References are forgiving: plans by key (`RUST`), id or title; tickets by key (`R
 
 ### Backup
 
-The dashboard has a **Download Backup** button: one JSON file with all your data, including micro app sources. You can also ask Claude to "export all my chapter-view data".
+The plan menu in the header has a **Download Backup** item: one JSON file with all your data, including micro app sources. You can also ask Claude to "export all my chapter-view data".
 
 ### Plan formats
 

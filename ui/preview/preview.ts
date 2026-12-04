@@ -99,9 +99,25 @@ bridge.onopenlink = async (p) => {
   toast("Open the link:", a)
   return {}
 }
-bridge.ondownloadfile = async () => {
-  toast("Download", "Downloads work in the Claude and ChatGPT apps. Use Source to see the code here.")
-  return { isError: true }
+bridge.ondownloadfile = async (p) => {
+  // Text files (backup, markdown export, micro app source) are saved with a normal browser download.
+  let saved = ""
+  for (const c of p.contents) {
+    if (c.type !== "resource" || !("text" in c.resource)) continue
+    const name = c.resource.uri.split("/").pop() || "download.txt"
+    const a = document.createElement("a")
+    a.href = URL.createObjectURL(new Blob([c.resource.text], { type: c.resource.mimeType ?? "text/plain" }))
+    a.download = name
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    saved = name
+  }
+  if (!saved) {
+    toast("Download", "This download works in the Claude and ChatGPT apps.")
+    return { isError: true }
+  }
+  toast("Downloaded", saved)
+  return {}
 }
 bridge.onrequestdisplaymode = async (p) => {
   displayMode = p.mode === "fullscreen" ? "fullscreen" : "inline"
@@ -114,7 +130,7 @@ bridge.onsizechange = (p) => {
 }
 bridge.oninitialized = async () => {
   await bridge.sendToolInput({ arguments: {} })
-  await bridge.sendToolResult(engine.call("open_dashboard", {}) as never)
+  await bridge.sendToolResult(engine.call("open", {}) as never)
 }
 
 const pushTheme = () => bridge.sendHostContextChange({ theme: theme(), styles: { variables: vars(theme()) as never } })

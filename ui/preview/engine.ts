@@ -13,6 +13,7 @@ import type {
   MicroAppSummary,
   Plan,
   PlanSummary,
+  PlanTab,
   Progress,
   Ticket,
 } from "../src/types"
@@ -83,6 +84,8 @@ export class Engine {
     const cur = ordered.find((c) => c.status === "in_progress") ?? ordered.find((c) => c.status === "not_started")
     const doneCols = p.columns.filter((c) => c.done).map((c) => c.id)
     const ts = this.db.tickets.filter((t) => t.planId === p.id)
+    const chapterProgress = { done: active.filter((c) => c.status === "done").length, total: active.length, ratio: active.length ? sum / active.length : 0 }
+    const ticketProgress = prog(ts.filter((t) => doneCols.includes(t.status)).length, ts.length)
     return {
       id: p.id,
       key: p.key,
@@ -90,8 +93,9 @@ export class Engine {
       kind: p.kind,
       description: p.description,
       chapterCount: p.chapters.length,
-      chapterProgress: { done: active.filter((c) => c.status === "done").length, total: active.length, ratio: active.length ? sum / active.length : 0 },
-      ticketProgress: prog(ts.filter((t) => doneCols.includes(t.status)).length, ts.length),
+      chapterProgress,
+      ticketProgress,
+      progress: p.kind === "project" ? ticketProgress : chapterProgress,
       appCount: this.db.apps.filter((a) => a.planId === p.id).length,
       minutes: this.db.sessions.filter((s) => s.planId === p.id).reduce((a, s) => a + s.minutes, 0),
       currentChapter: cur ? { id: cur.id, title: cur.title } : undefined,
@@ -118,91 +122,80 @@ export class Engine {
     }
   }
   private refs() {
-    return this.db.plans.filter((p) => !p.archived).map((p) => ({ id: p.id, key: p.key, title: p.title }))
+    return this.db.plans
+      .filter((p) => !p.archived)
+      .sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))
+      .map((p) => ({ id: p.id, key: p.key, title: p.title }))
   }
   private appsSorted(apps: MicroApp[]) {
     return apps.slice().sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt))
   }
 
+  /** Same rules as `resolve` in src/views.rs. */
   view(a: Args): AnyView {
     const db = this.db
-    switch (a.view) {
-      case "dashboard":
-        return {
-          view: "dashboard",
-          plans: db.plans.filter((p) => !p.archived).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt)).map((p) => this.summarizePlan(p)),
-          recentApps: this.appsSorted(db.apps).slice(0, 12).map((x) => this.summarizeApp(x)),
-          activity: db.activity.slice(0, 20),
-        }
-      case "plan": {
-        const p = this.plan(str(a, "plan")!)
-        const focus = str(a, "chapter") ? this.chapter(p, str(a, "chapter")!).id : undefined
-        const doneCols = p.columns.filter((c) => c.done).map((c) => c.id)
-        const ts = db.tickets.filter((t) => t.planId === p.id)
-        const ss = db.sessions.filter((s) => s.planId === p.id)
-        const apps = db.apps.filter((x) => x.planId === p.id)
-        return {
-          view: "plan",
-          plan: { ...this.summarizePlan(p), source: p.source, tags: p.tags, columns: p.columns },
-          chapters: p.chapters
-            .slice()
-            .sort((x, y) => x.order - y.order)
-            .map((c) => ({
-              ...c,
-              progress: this.chapterProgress(c),
-              ticketCount: ts.filter((t) => t.chapterId === c.id).length,
-              ticketsDone: ts.filter((t) => t.chapterId === c.id && doneCols.includes(t.status)).length,
-              appIds: apps.filter((x) => x.chapterId === c.id).map((x) => x.id),
-              minutes: ss.filter((s) => s.chapterId === c.id).reduce((n, s) => n + s.minutes, 0),
-            })),
-          sessions: ss.slice(-30).reverse(),
-          apps: apps.sort((x, y) => y.updatedAt.localeCompare(x.updatedAt)).map((x) => this.summarizeApp(x)),
-          focusChapterId: focus,
-        }
-      }
-      case "board": {
-        const plans = this.refs()
-        const ref = str(a, "plan") ?? db.plans.filter((p) => !p.archived).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))[0]?.id
-        if (!ref) return { view: "board", plans, columns: [], tickets: [] }
-        const p = this.plan(ref)
-        const f = lc(str(a, "filter") ?? "")
-        let ts = db.tickets.filter((t) => t.planId === p.id)
-        if (f)
-          ts = ts.filter(
-            (t) =>
-              t.title.toLowerCase().includes(f) ||
-              t.key.toLowerCase() === f ||
-              t.labels.some((l) => l.toLowerCase() === f) ||
-              t.type === f ||
-              t.priority === f ||
-              !!p.chapters.find((c) => c.id === t.chapterId)?.title.toLowerCase().includes(f),
-          )
-        return {
-          view: "board",
-          plans,
-          plan: { id: p.id, key: p.key, title: p.title, chapters: p.chapters.slice().sort((x, y) => x.order - y.order).map((c) => ({ id: c.id, title: c.title })) },
-          columns: p.columns,
-          tickets: ts.sort((x, y) => x.rank - y.rank),
-          filter: f || undefined,
-        }
-      }
-      case "library": {
-        let apps = db.apps.slice()
-        const planId = str(a, "plan") ? this.plan(str(a, "plan")!).id : undefined
-        if (planId) apps = apps.filter((x) => x.planId === planId)
-        if (str(a, "format")) apps = apps.filter((x) => x.format === a.format)
-        const q = lc(str(a, "query") ?? "")
-        if (q) apps = apps.filter((x) => x.title.toLowerCase().includes(q) || x.description.toLowerCase().includes(q) || x.tags.some((t) => t.toLowerCase().includes(q)))
-        return { view: "library", plans: this.refs(), apps: this.appsSorted(apps).map((x) => this.summarizeApp(x)), planId, query: q || undefined }
-      }
-      case "app": {
-        const app = this.app(str(a, "app")!)
-        const v = typeof a.version === "number" ? app.versions.find((x) => x.version === a.version) : app.versions[app.versions.length - 1]
-        if (!v) throw new UserError("No such version.")
-        return { view: "app", app: this.summarizeApp(app), version: v, versions: app.versions.map(({ version, note, createdAt }) => ({ version, note, createdAt })) }
-      }
+    const plans = (): AnyView => ({
+      view: "plans",
+      plans: db.plans.filter((p) => !p.archived).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt)).map((p) => this.summarizePlan(p)),
+      unlinkedApps: db.apps.filter((x) => !x.planId).length,
+    })
+    const view = str(a, "view") || (str(a, "app") ? "app" : "plan")
+    const planRef = str(a, "plan")?.trim() || undefined
+    if (view === "app") {
+      const app = this.app(str(a, "app") ?? "")
+      const v = typeof a.version === "number" ? app.versions.find((x) => x.version === a.version) : app.versions[app.versions.length - 1]
+      if (!v) throw new UserError("No such version.")
+      return { view: "app", plans: this.refs(), app: this.summarizeApp(app), version: v, versions: app.versions.map(({ version, note, createdAt }) => ({ version, note, createdAt })) }
     }
-    throw new UserError(`Unknown view "${String(a.view)}".`)
+    if (view === "plans" || view === "dashboard") return plans()
+    if ((view === "apps" || view === "library") && !planRef) {
+      const q = lc(str(a, "query") ?? "")
+      const apps = q ? db.apps.filter((x) => x.title.toLowerCase().includes(q) || x.description.toLowerCase().includes(q) || x.tags.some((t) => t.toLowerCase().includes(q))) : db.apps.filter((x) => !x.planId)
+      return { view: "library", plans: this.refs(), apps: this.appsSorted(apps).map((x) => this.summarizeApp(x)), query: q || undefined }
+    }
+    const TABS: PlanTab[] = ["chapters", "time", "board", "milestones", "apps", "original"]
+    const asked = (view === "plan" ? str(a, "tab") : view === "library" ? "apps" : view) as PlanTab | undefined
+    if (asked && !TABS.includes(asked)) throw new UserError(`Unknown view "${asked}".`)
+    let p: Plan
+    if (planRef) p = this.plan(planRef)
+    else {
+      const live = db.plans.filter((x) => !x.archived)
+      if (live.length !== 1) return plans()
+      p = live[0]!
+    }
+    const study = p.kind === "study"
+    const first: PlanTab = study ? "chapters" : "board"
+    const exists = (t: PlanTab) => (["chapters", "time"].includes(t) ? study : ["board", "milestones"].includes(t) ? !study : true)
+    let tab: PlanTab = !asked ? first : exists(asked) ? asked : asked === "chapters" ? "milestones" : asked === "milestones" ? "chapters" : first
+    if (tab === "original" && !p.source) tab = first
+    const focus = str(a, "chapter") ? this.chapter(p, str(a, "chapter")!).id : undefined
+    const doneCols = p.columns.filter((c) => c.done).map((c) => c.id)
+    const ts = study ? [] : db.tickets.filter((t) => t.planId === p.id)
+    const ss = study ? db.sessions.filter((s) => s.planId === p.id) : []
+    const apps = db.apps.filter((x) => x.planId === p.id)
+    return {
+      view: "plan",
+      plans: this.refs(),
+      plan: { ...this.summarizePlan(p), source: p.source, tags: p.tags, columns: p.columns },
+      chapters: p.chapters
+        .slice()
+        .sort((x, y) => x.order - y.order)
+        .map((c) => ({
+          ...c,
+          progress: this.chapterProgress(c),
+          ticketCount: ts.filter((t) => t.chapterId === c.id).length,
+          ticketsDone: ts.filter((t) => t.chapterId === c.id && doneCols.includes(t.status)).length,
+          appIds: apps.filter((x) => x.chapterId === c.id).map((x) => x.id),
+          minutes: ss.filter((s) => s.chapterId === c.id).reduce((n, s) => n + s.minutes, 0),
+        })),
+      sessions: ss.slice(-30).reverse(),
+      apps: this.appsSorted(apps).map((x) => this.summarizeApp(x)),
+      tickets: ts.slice().sort((x, y) => x.rank - y.rank),
+      tab,
+      focusChapterId: focus,
+      filter: study ? undefined : str(a, "filter")?.trim() || undefined,
+      query: str(a, "query")?.trim() || undefined,
+    }
   }
 
   // ------------------------------------------------------------- changes
@@ -284,6 +277,7 @@ export class Engine {
 
   createTickets(a: Args): string {
     const p = this.plan(str(a, "plan")!)
+    if (p.kind === "study") throw new UserError(`${p.key} is a study plan. Study plans have no board, so they have no tickets.`)
     const made: string[] = []
     for (const x of (a.tickets as Args[]) ?? []) {
       if (!str(x, "title")?.trim()) throw new UserError("A ticket needs a title.")
@@ -315,14 +309,52 @@ export class Engine {
     return `Created ${made.join(", ")}.`
   }
 
+  /** Plan as markdown. Same layout as `export_plan_markdown` in src/views.rs. */
+  exportMarkdown(ref: string): string {
+    const p = this.plan(ref)
+    const s = this.summarizePlan(p)
+    const study = p.kind === "study"
+    const pc = (r: number) => `${Math.round(r * 100)}%`
+    const ts = study ? [] : this.db.tickets.filter((t) => t.planId === p.id)
+    const col = (id: string) => p.columns.find((c) => c.id === id)?.name ?? id
+    const out: string[] = [`# ${p.title}\n`]
+    out.push(
+      study
+        ? `Key: ${p.key} · Kind: study · Chapters: ${pc(s.chapterProgress.ratio)} · Time: ${s.minutes} min\n`
+        : `Key: ${p.key} · Kind: project · Milestones: ${pc(s.chapterProgress.ratio)} · Tickets: ${s.ticketProgress.done}/${s.ticketProgress.total} done\n`,
+    )
+    if (p.description) out.push(`${p.description}\n`)
+    for (const c of p.chapters.slice().sort((x, y) => x.order - y.order)) {
+      out.push(`## ${c.order + 1}. ${c.title}  _(${c.status.replace("_", " ")}, ${pc(this.chapterProgress(c).ratio)})_\n`)
+      if (c.summary) out.push(`${c.summary}\n`)
+      for (const x of c.sections) out.push(`- [${x.done ? "x" : " "}] ${x.title}`)
+      if (c.sections.length) out.push("")
+      if (c.resources.length) out.push("Resources:", ...c.resources.map((r) => (r.url ? `- [${r.title}](${r.url})` : `- ${r.title}`)), "")
+      const ct = ts.filter((t) => t.chapterId === c.id)
+      if (ct.length) out.push("Tickets:", ...ct.map((t) => `- ${t.key} [${col(t.status)}] ${t.title}`), "")
+      if (c.notes) out.push(`Notes:\n\n${c.notes}\n`)
+    }
+    const loose = ts.filter((t) => !t.chapterId)
+    if (loose.length) out.push("## Other tickets\n", ...loose.map((t) => `- ${t.key} [${col(t.status)}] ${t.title}`), "")
+    const apps = this.db.apps.filter((x) => x.planId === p.id)
+    if (apps.length) out.push("## Saved micro apps\n", ...apps.map((x) => `- ${x.title} (${x.format}, v${x.versions.length}) — id ${x.id}`), "")
+    if (p.source) {
+      const lang = p.source.format === "markdown" ? "markdown" : p.source.format === "outline" ? "" : "json"
+      out.push(`---\n\n## Original plan (${p.source.format}, imported ${p.source.importedAt.slice(0, 10)})\n`, "````" + lang + "\n" + p.source.text + "\n````")
+    }
+    return out.join("\n")
+  }
+
   call(name: string, a: Args): ToolResult {
     try {
       const ok = (text: string, sc?: unknown): ToolResult => ({ content: [{ type: "text", text }], structuredContent: sc as Record<string, unknown> })
       switch (name) {
+        case "export":
+          if (str(a, "format") && str(a, "format") !== "markdown") throw new UserError("The preview exports markdown only.")
+          return ok(this.exportMarkdown(str(a, "plan") ?? ""))
         case "ui_view":
+        case "open":
           return ok("Loaded.", this.view(a))
-        case "open_dashboard":
-          return ok("Dashboard.", this.view({ view: "dashboard" }))
         case "update_chapter":
           return ok(this.updateChapter(a))
         case "update_ticket":

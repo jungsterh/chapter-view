@@ -2,7 +2,7 @@
   "version": 1,
   "plans": [
     {
-      "id": "pl_a8ad9ffe6d",
+      "id": "pl_7297768cec",
       "key": "LR",
       "title": "Learn Rust",
       "kind": "study",
@@ -10,28 +10,28 @@
       "source": {
         "format": "markdown",
         "text": "# Learn Rust\nA six-week plan from zero to async services.\n\n## Getting Started\nInstall the toolchain and learn the basic syntax. Read [The Book](https://doc.rust-lang.org/book/).\n- [x] Install rustup and cargo\n- [ ] Variables, types and functions\n- [ ] Control flow\n\n## Ownership and Borrowing\nThe core idea of Rust.\n- [ ] Ownership rules\n- [ ] References and borrowing\n- [ ] Slices\n\n## Traits and Generics\n- [ ] Defining traits\n- [ ] Generic functions\n- [ ] Trait objects\n\n## Async Rust\n- [ ] Futures\n- [ ] Tokio runtime\n",
-        "importedAt": "2026-11-27T23:33:27.241Z"
+        "importedAt": "2026-12-04T18:51:47.278Z"
       },
       "chapters": [
         {
-          "id": "ch_50473261c1",
+          "id": "ch_a88a20a8e3",
           "title": "Getting Started",
           "summary": "Install the toolchain and learn the basic syntax. Read The Book.",
           "order": 0,
           "status": "in_progress",
           "sections": [
             {
-              "id": "sec_8dd2889644",
+              "id": "sec_96965d0589",
               "title": "Install rustup and cargo",
               "done": true
             },
             {
-              "id": "sec_d567bf741a",
+              "id": "sec_b47e238469",
               "title": "Variables, types and functions",
               "done": false
             },
             {
-              "id": "sec_43a2b7eafd",
+              "id": "sec_1aafa3bb6a",
               "title": "Control flow",
               "done": false
             }
@@ -45,24 +45,24 @@
           ]
         },
         {
-          "id": "ch_bc76674804",
+          "id": "ch_8afa25c2c6",
           "title": "Ownership and Borrowing",
           "summary": "The core idea of Rust.",
           "order": 1,
           "status": "in_progress",
           "sections": [
             {
-              "id": "sec_fc9f6a809f",
+              "id": "sec_82e0c6be85",
               "title": "Ownership rules",
               "done": true
             },
             {
-              "id": "sec_d53e5dc53e",
+              "id": "sec_5819403c7b",
               "title": "References and borrowing",
               "done": false
             },
             {
-              "id": "sec_a115224b85",
+              "id": "sec_d1908b7040",
               "title": "Slices",
               "done": false
             }
@@ -71,24 +71,24 @@
           "resources": []
         },
         {
-          "id": "ch_bbe08a17c1",
+          "id": "ch_676074b258",
           "title": "Traits and Generics",
           "summary": "",
           "order": 2,
           "status": "not_started",
           "sections": [
             {
-              "id": "sec_45aa508860",
+              "id": "sec_550a44e36f",
               "title": "Defining traits",
               "done": false
             },
             {
-              "id": "sec_26e2b0eb70",
+              "id": "sec_3b4a822921",
               "title": "Generic functions",
               "done": false
             },
             {
-              "id": "sec_ef537d9d66",
+              "id": "sec_df05a8d427",
               "title": "Trait objects",
               "done": false
             }
@@ -97,19 +97,19 @@
           "resources": []
         },
         {
-          "id": "ch_58630718d2",
+          "id": "ch_4f02bc5f5f",
           "title": "Async Rust",
           "summary": "",
           "order": 3,
           "status": "not_started",
           "sections": [
             {
-              "id": "sec_52b2fb22e9",
+              "id": "sec_e6c75d4b9b",
               "title": "Futures",
               "done": false
             },
             {
-              "id": "sec_848f49ce4a",
+              "id": "sec_ffeb367ced",
               "title": "Tokio runtime",
               "done": false
             }
@@ -150,35 +150,35 @@
         "backend"
       ],
       "archived": false,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.263Z"
+      "createdAt": "2026-12-04T18:51:47.278Z",
+      "updatedAt": "2026-12-04T18:51:47.306Z"
     },
     {
-      "id": "pl_e7c0fb4d3f",
+      "id": "pl_3bb59ccb06",
       "key": "WEB",
       "title": "Portfolio Website",
       "kind": "project",
       "description": "Personal site with a blog and project pages.",
       "source": {
         "format": "chapters",
-        "text": "{\n  \"chapters\": [\n    {\n      \"resources\": [],\n      \"sections\": [\n        {\n          \"done\": false,\n          \"title\": \"Wireframes\"\n        },\n        {\n          \"done\": false,\n          \"title\": \"Color palette\"\n        }\n      ],\n      \"summary\": null,\n      \"title\": \"Design\"\n    },\n    {\n      \"resources\": [],\n      \"sections\": [\n        {\n          \"done\": false,\n          \"title\": \"Layout\"\n        },\n        {\n          \"done\": false,\n          \"title\": \"Blog engine\"\n        }\n      ],\n      \"summary\": null,\n      \"title\": \"Build\"\n    },\n    {\n      \"resources\": [],\n      \"sections\": [],\n      \"summary\": null,\n      \"title\": \"Launch\"\n    }\n  ],\n  \"title\": \"Portfolio Website\"\n}",
-        "importedAt": "2026-11-27T23:33:27.245Z"
+        "text": "{\n  \"chapters\": [\n    {\n      \"resources\": [],\n      \"sections\": [\n        {\n          \"done\": false,\n          \"title\": \"Wireframes\"\n        },\n        {\n          \"done\": false,\n          \"title\": \"Color palette\"\n        }\n      ],\n      \"summary\": null,\n      \"title\": \"Design\"\n    },\n    {\n      \"resources\": [],\n      \"sections\": [\n        {\n          \"done\": false,\n          \"title\": \"Page layout\"\n        },\n        {\n          \"done\": false,\n          \"title\": \"Blog engine\"\n        },\n        {\n          \"done\": false,\n          \"title\": \"Contact form\"\n        }\n      ],\n      \"summary\": null,\n      \"title\": \"Build\"\n    },\n    {\n      \"resources\": [],\n      \"sections\": [\n        {\n          \"done\": false,\n          \"title\": \"Domain and hosting\"\n        },\n        {\n          \"done\": false,\n          \"title\": \"Analytics\"\n        }\n      ],\n      \"summary\": null,\n      \"title\": \"Launch\"\n    }\n  ],\n  \"title\": \"Portfolio Website\"\n}",
+        "importedAt": "2026-12-04T18:51:47.282Z"
       },
       "chapters": [
         {
-          "id": "ch_6ec7eb91e7",
+          "id": "ch_93b3b21306",
           "title": "Design",
           "summary": "",
           "order": 0,
-          "status": "not_started",
+          "status": "in_progress",
           "sections": [
             {
-              "id": "sec_2027a412d9",
+              "id": "sec_2cdd9bc765",
               "title": "Wireframes",
-              "done": false
+              "done": true
             },
             {
-              "id": "sec_9903a4a42f",
+              "id": "sec_7a9b88e693",
               "title": "Color palette",
               "done": false
             }
@@ -187,20 +187,25 @@
           "resources": []
         },
         {
-          "id": "ch_b7eb4dccf1",
+          "id": "ch_4f83d9f3ed",
           "title": "Build",
           "summary": "",
           "order": 1,
           "status": "not_started",
           "sections": [
             {
-              "id": "sec_6458f16c74",
-              "title": "Layout",
+              "id": "sec_09856fa307",
+              "title": "Page layout",
               "done": false
             },
             {
-              "id": "sec_b27798a61d",
+              "id": "sec_af438a93e2",
               "title": "Blog engine",
+              "done": false
+            },
+            {
+              "id": "sec_687f72ffdb",
+              "title": "Contact form",
               "done": false
             }
           ],
@@ -208,12 +213,23 @@
           "resources": []
         },
         {
-          "id": "ch_7f7ab60422",
+          "id": "ch_e2d33a23b7",
           "title": "Launch",
           "summary": "",
           "order": 2,
           "status": "not_started",
-          "sections": [],
+          "sections": [
+            {
+              "id": "sec_e9f15a05e8",
+              "title": "Domain and hosting",
+              "done": false
+            },
+            {
+              "id": "sec_20b621bb78",
+              "title": "Analytics",
+              "done": false
+            }
+          ],
           "notes": "",
           "resources": []
         }
@@ -247,87 +263,29 @@
       ],
       "tags": [],
       "archived": false,
-      "createdAt": "2026-11-27T23:33:27.245Z",
-      "updatedAt": "2026-11-27T23:33:27.245Z"
+      "createdAt": "2026-12-04T18:51:47.282Z",
+      "updatedAt": "2026-12-04T18:51:47.299Z"
     }
   ],
   "tickets": [
     {
-      "id": "tk_3f1fba3a69",
-      "key": "LR-1",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_50473261c1",
-      "sectionId": "sec_8dd2889644",
-      "title": "Install rustup and cargo",
+      "id": "tk_14660e4486",
+      "key": "WEB-1",
+      "planId": "pl_3bb59ccb06",
+      "chapterId": "ch_93b3b21306",
+      "sectionId": "sec_2cdd9bc765",
+      "title": "Wireframes",
       "description": "",
       "status": "done",
-      "type": "study",
+      "type": "task",
       "priority": "medium",
       "labels": [],
       "rank": 0,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.241Z",
-      "history": []
-    },
-    {
-      "id": "tk_548e4fb170",
-      "key": "LR-2",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_50473261c1",
-      "sectionId": "sec_d567bf741a",
-      "title": "Variables, types and functions",
-      "description": "",
-      "status": "in_progress",
-      "type": "study",
-      "priority": "medium",
-      "labels": [],
-      "rank": 0,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.252Z",
+      "createdAt": "2026-12-04T18:51:47.282Z",
+      "updatedAt": "2026-12-04T18:51:47.290Z",
       "history": [
         {
-          "at": "2026-11-27T23:33:27.252Z",
-          "field": "status",
-          "from": "backlog",
-          "to": "in_progress"
-        }
-      ]
-    },
-    {
-      "id": "tk_e86a50c881",
-      "key": "LR-3",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_50473261c1",
-      "sectionId": "sec_43a2b7eafd",
-      "title": "Control flow",
-      "description": "",
-      "status": "backlog",
-      "type": "study",
-      "priority": "medium",
-      "labels": [],
-      "rank": 1,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.241Z",
-      "history": []
-    },
-    {
-      "id": "tk_168a5798a1",
-      "key": "LR-4",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bc76674804",
-      "sectionId": "sec_fc9f6a809f",
-      "title": "Ownership rules",
-      "description": "",
-      "status": "done",
-      "type": "study",
-      "priority": "medium",
-      "labels": [],
-      "rank": 1,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.249Z",
-      "history": [
-        {
-          "at": "2026-11-27T23:33:27.249Z",
+          "at": "2026-12-04T18:51:47.290Z",
           "field": "status",
           "from": "backlog",
           "to": "done"
@@ -335,31 +293,55 @@
       ]
     },
     {
-      "id": "tk_91b16e600b",
-      "key": "LR-5",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bc76674804",
-      "sectionId": "sec_d53e5dc53e",
-      "title": "References and borrowing",
+      "id": "tk_ecbc408d75",
+      "key": "WEB-2",
+      "planId": "pl_3bb59ccb06",
+      "chapterId": "ch_93b3b21306",
+      "sectionId": "sec_7a9b88e693",
+      "title": "Color palette",
       "description": "",
-      "status": "review",
-      "type": "study",
-      "priority": "high",
-      "labels": [
-        "exam"
-      ],
+      "status": "in_progress",
+      "type": "task",
+      "priority": "medium",
+      "labels": [],
       "rank": 0,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.253Z",
+      "createdAt": "2026-12-04T18:51:47.282Z",
+      "updatedAt": "2026-12-04T18:51:47.294Z",
       "history": [
         {
-          "at": "2026-11-27T23:33:27.253Z",
+          "at": "2026-12-04T18:51:47.294Z",
+          "field": "status",
+          "from": "backlog",
+          "to": "in_progress"
+        }
+      ]
+    },
+    {
+      "id": "tk_7581e926f1",
+      "key": "WEB-3",
+      "planId": "pl_3bb59ccb06",
+      "chapterId": "ch_4f83d9f3ed",
+      "sectionId": "sec_09856fa307",
+      "title": "Page layout",
+      "description": "",
+      "status": "review",
+      "type": "task",
+      "priority": "high",
+      "labels": [
+        "mobile"
+      ],
+      "rank": 0,
+      "createdAt": "2026-12-04T18:51:47.282Z",
+      "updatedAt": "2026-12-04T18:51:47.295Z",
+      "history": [
+        {
+          "at": "2026-12-04T18:51:47.295Z",
           "field": "priority",
           "from": "medium",
           "to": "high"
         },
         {
-          "at": "2026-11-27T23:33:27.253Z",
+          "at": "2026-12-04T18:51:47.295Z",
           "field": "status",
           "from": "backlog",
           "to": "review"
@@ -367,161 +349,79 @@
       ]
     },
     {
-      "id": "tk_5cc0e6d2d5",
-      "key": "LR-6",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bc76674804",
-      "sectionId": "sec_a115224b85",
-      "title": "Slices",
+      "id": "tk_253a22f62f",
+      "key": "WEB-4",
+      "planId": "pl_3bb59ccb06",
+      "chapterId": "ch_4f83d9f3ed",
+      "sectionId": "sec_af438a93e2",
+      "title": "Blog engine",
       "description": "",
       "status": "backlog",
-      "type": "study",
+      "type": "task",
+      "priority": "medium",
+      "labels": [],
+      "rank": 3,
+      "createdAt": "2026-12-04T18:51:47.282Z",
+      "updatedAt": "2026-12-04T18:51:47.282Z",
+      "history": []
+    },
+    {
+      "id": "tk_cbe23ca056",
+      "key": "WEB-5",
+      "planId": "pl_3bb59ccb06",
+      "chapterId": "ch_4f83d9f3ed",
+      "sectionId": "sec_687f72ffdb",
+      "title": "Contact form",
+      "description": "",
+      "status": "backlog",
+      "type": "task",
       "priority": "medium",
       "labels": [],
       "rank": 4,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.241Z",
+      "createdAt": "2026-12-04T18:51:47.282Z",
+      "updatedAt": "2026-12-04T18:51:47.282Z",
       "history": []
     },
     {
-      "id": "tk_5dd0901f3a",
-      "key": "LR-7",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bbe08a17c1",
-      "sectionId": "sec_45aa508860",
-      "title": "Defining traits",
+      "id": "tk_df8043e041",
+      "key": "WEB-6",
+      "planId": "pl_3bb59ccb06",
+      "chapterId": "ch_e2d33a23b7",
+      "sectionId": "sec_e9f15a05e8",
+      "title": "Domain and hosting",
       "description": "",
       "status": "backlog",
-      "type": "study",
+      "type": "task",
       "priority": "medium",
       "labels": [],
       "rank": 5,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.241Z",
+      "createdAt": "2026-12-04T18:51:47.282Z",
+      "updatedAt": "2026-12-04T18:51:47.282Z",
       "history": []
     },
     {
-      "id": "tk_1cb9221597",
-      "key": "LR-8",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bbe08a17c1",
-      "sectionId": "sec_26e2b0eb70",
-      "title": "Generic functions",
+      "id": "tk_b260959716",
+      "key": "WEB-7",
+      "planId": "pl_3bb59ccb06",
+      "chapterId": "ch_e2d33a23b7",
+      "sectionId": "sec_20b621bb78",
+      "title": "Analytics",
       "description": "",
       "status": "backlog",
-      "type": "study",
+      "type": "task",
       "priority": "medium",
       "labels": [],
       "rank": 6,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.241Z",
+      "createdAt": "2026-12-04T18:51:47.282Z",
+      "updatedAt": "2026-12-04T18:51:47.282Z",
       "history": []
     },
     {
-      "id": "tk_b0a6be82ab",
-      "key": "LR-9",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bbe08a17c1",
-      "sectionId": "sec_ef537d9d66",
-      "title": "Trait objects",
-      "description": "",
-      "status": "backlog",
-      "type": "study",
-      "priority": "medium",
-      "labels": [],
-      "rank": 7,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.241Z",
-      "history": []
-    },
-    {
-      "id": "tk_268e9e9f0c",
-      "key": "LR-10",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_58630718d2",
-      "sectionId": "sec_52b2fb22e9",
-      "title": "Futures",
-      "description": "",
-      "status": "backlog",
-      "type": "study",
-      "priority": "medium",
-      "labels": [],
-      "rank": 8,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.241Z",
-      "history": []
-    },
-    {
-      "id": "tk_e08937f3e5",
-      "key": "LR-11",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_58630718d2",
-      "sectionId": "sec_848f49ce4a",
-      "title": "Tokio runtime",
-      "description": "",
-      "status": "backlog",
-      "type": "study",
-      "priority": "medium",
-      "labels": [],
-      "rank": 9,
-      "createdAt": "2026-11-27T23:33:27.241Z",
-      "updatedAt": "2026-11-27T23:33:27.241Z",
-      "history": []
-    },
-    {
-      "id": "tk_f6934bfcd2",
-      "key": "WEB-1",
-      "planId": "pl_e7c0fb4d3f",
-      "chapterId": "ch_6ec7eb91e7",
-      "title": "Design",
-      "description": "",
-      "status": "backlog",
-      "type": "story",
-      "priority": "medium",
-      "labels": [],
-      "rank": 0,
-      "createdAt": "2026-11-27T23:33:27.245Z",
-      "updatedAt": "2026-11-27T23:33:27.245Z",
-      "history": []
-    },
-    {
-      "id": "tk_ed452863bb",
-      "key": "WEB-2",
-      "planId": "pl_e7c0fb4d3f",
-      "chapterId": "ch_b7eb4dccf1",
-      "title": "Build",
-      "description": "",
-      "status": "backlog",
-      "type": "story",
-      "priority": "medium",
-      "labels": [],
-      "rank": 1,
-      "createdAt": "2026-11-27T23:33:27.245Z",
-      "updatedAt": "2026-11-27T23:33:27.245Z",
-      "history": []
-    },
-    {
-      "id": "tk_8af47356b1",
-      "key": "WEB-3",
-      "planId": "pl_e7c0fb4d3f",
-      "chapterId": "ch_7f7ab60422",
-      "title": "Launch",
-      "description": "",
-      "status": "backlog",
-      "type": "story",
-      "priority": "medium",
-      "labels": [],
-      "rank": 2,
-      "createdAt": "2026-11-27T23:33:27.245Z",
-      "updatedAt": "2026-11-27T23:33:27.245Z",
-      "history": []
-    },
-    {
-      "id": "tk_e514592484",
-      "key": "LR-12",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bc76674804",
-      "title": "Fix lifetime error in exercise 4",
+      "id": "tk_1c17ae952c",
+      "key": "WEB-8",
+      "planId": "pl_3bb59ccb06",
+      "chapterId": "ch_4f83d9f3ed",
+      "title": "Fix broken nav on small screens",
       "description": "",
       "status": "todo",
       "type": "bug",
@@ -529,19 +429,19 @@
       "labels": [],
       "due": "2026-12-05",
       "rank": 0,
-      "createdAt": "2026-11-27T23:33:27.256Z",
-      "updatedAt": "2026-11-27T23:33:27.256Z",
+      "createdAt": "2026-12-04T18:51:47.299Z",
+      "updatedAt": "2026-12-04T18:51:47.299Z",
       "history": []
     }
   ],
   "apps": [
     {
-      "id": "app_e766aaecc7",
+      "id": "app_eb20cba7a6",
       "title": "Borrow Checker Quiz",
       "description": "Quick self-test on references.",
       "format": "html",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bc76674804",
+      "planId": "pl_7297768cec",
+      "chapterId": "ch_8afa25c2c6",
       "tags": [
         "quiz"
       ],
@@ -551,19 +451,19 @@
           "version": 1,
           "content": "<!doctype html><html><head><style>\nbody{font-family:system-ui;display:grid;place-items:center;min-height:90vh;margin:0;background:#fafaf9}\nbutton{font-size:18px;padding:10px 18px;border-radius:10px;border:1px solid #ccc;background:#fff;cursor:pointer}\nh2{margin:0 0 12px}</style></head><body><div style=\"text-align:center\">\n<h2>Borrow Checker Quiz</h2><p id=\"q\">Can you have two mutable references at once?</p>\n<button id=\"b\">Show answer</button><p id=\"a\" hidden>No. One mutable reference, or many shared ones.</p>\n<p>Clicks: <span id=\"n\">0</span></p></div>\n<script>let n=0;b.onclick=()=>{n++;document.getElementById('n').textContent=n;a.hidden=false}</script></body></html>",
           "note": "First version",
-          "createdAt": "2026-11-27T23:33:27.268Z"
+          "createdAt": "2026-12-04T18:51:47.312Z"
         }
       ],
-      "createdAt": "2026-11-27T23:33:27.268Z",
-      "updatedAt": "2026-11-27T23:33:27.268Z"
+      "createdAt": "2026-12-04T18:51:47.312Z",
+      "updatedAt": "2026-12-04T18:51:47.312Z"
     },
     {
-      "id": "app_d56dfafc15",
+      "id": "app_bdfcab59a9",
       "title": "Ownership Diagram",
       "description": "",
       "format": "svg",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bc76674804",
+      "planId": "pl_7297768cec",
+      "chapterId": "ch_8afa25c2c6",
       "tags": [],
       "pinned": true,
       "versions": [
@@ -571,19 +471,19 @@
           "version": 1,
           "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 120\"><rect x=\"10\" y=\"20\" width=\"90\" height=\"60\" rx=\"8\" fill=\"#e0f2fe\" stroke=\"#0284c7\"/><text x=\"55\" y=\"55\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"12\">Owner</text><path d=\"M100 50 H200\" stroke=\"#555\" marker-end=\"url(#a)\"/><defs><marker id=\"a\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto\"><path d=\"M0 0 L10 5 L0 10z\"/></marker></defs><rect x=\"210\" y=\"20\" width=\"90\" height=\"60\" rx=\"8\" fill=\"#dcfce7\" stroke=\"#16a34a\"/><text x=\"255\" y=\"55\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"12\">Borrower</text></svg>",
           "note": "First version",
-          "createdAt": "2026-11-27T23:33:27.272Z"
+          "createdAt": "2026-12-04T18:51:47.315Z"
         }
       ],
-      "createdAt": "2026-11-27T23:33:27.272Z",
-      "updatedAt": "2026-11-27T23:33:27.272Z"
+      "createdAt": "2026-12-04T18:51:47.315Z",
+      "updatedAt": "2026-12-04T18:51:47.315Z"
     },
     {
-      "id": "app_bacd58c741",
+      "id": "app_6e2123fcff",
       "title": "Ownership Cheat Sheet",
       "description": "",
       "format": "markdown",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bc76674804",
+      "planId": "pl_7297768cec",
+      "chapterId": "ch_8afa25c2c6",
       "tags": [],
       "pinned": false,
       "versions": [
@@ -591,100 +491,121 @@
           "version": 1,
           "content": "# Ownership cheat sheet\n\n- Each value has **one** owner.\n- `&T` = shared borrow, `&mut T` = unique borrow.\n\n| Rule | Why |\n|---|---|\n| One owner | No double free |\n",
           "note": "First version",
-          "createdAt": "2026-11-27T23:33:27.278Z"
+          "createdAt": "2026-12-04T18:51:47.323Z"
         }
       ],
-      "createdAt": "2026-11-27T23:33:27.278Z",
-      "updatedAt": "2026-11-27T23:33:27.278Z"
+      "createdAt": "2026-12-04T18:51:47.323Z",
+      "updatedAt": "2026-12-04T18:51:47.323Z"
+    },
+    {
+      "id": "app_9ff4e2bc9a",
+      "title": "Pomodoro Timer",
+      "description": "25-minute focus timer.",
+      "format": "html",
+      "tags": [],
+      "pinned": false,
+      "versions": [
+        {
+          "version": 1,
+          "content": "<!doctype html><html><body style=\"font-family:system-ui;display:grid;place-items:center;min-height:90vh\">\n<div style=\"text-align:center\"><h2>Pomodoro Timer</h2><p id=\"t\">25:00</p><button id=\"s\">Start</button></div>\n<script>let n=1500,i;s.onclick=()=>{clearInterval(i);i=setInterval(()=>{n--;t.textContent=String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')},1000)}</script></body></html>",
+          "note": "First version",
+          "createdAt": "2026-12-04T18:51:47.327Z"
+        }
+      ],
+      "createdAt": "2026-12-04T18:51:47.327Z",
+      "updatedAt": "2026-12-04T18:51:47.327Z"
     }
   ],
   "sessions": [
     {
-      "id": "ss_98604730a9",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_50473261c1",
+      "id": "ss_e4b8d81606",
+      "planId": "pl_7297768cec",
+      "chapterId": "ch_a88a20a8e3",
       "minutes": 45,
       "note": "",
-      "at": "2026-11-27T23:33:27.260Z"
+      "at": "2026-12-04T18:51:47.303Z"
     },
     {
-      "id": "ss_c342919c09",
-      "planId": "pl_a8ad9ffe6d",
-      "chapterId": "ch_bc76674804",
+      "id": "ss_88d6728eb0",
+      "planId": "pl_7297768cec",
+      "chapterId": "ch_8afa25c2c6",
       "minutes": 30,
       "note": "borrowing",
-      "at": "2026-11-27T23:33:27.263Z"
+      "at": "2026-12-04T18:51:47.306Z"
     }
   ],
   "activity": [
     {
-      "at": "2026-11-27T23:33:27.278Z",
-      "planId": "pl_a8ad9ffe6d",
+      "at": "2026-12-04T18:51:47.327Z",
+      "text": "Saved micro app \"Pomodoro Timer\" (html)"
+    },
+    {
+      "at": "2026-12-04T18:51:47.323Z",
+      "planId": "pl_7297768cec",
       "text": "Saved micro app \"Ownership Cheat Sheet\" (markdown)"
     },
     {
-      "at": "2026-11-27T23:33:27.272Z",
-      "planId": "pl_a8ad9ffe6d",
+      "at": "2026-12-04T18:51:47.315Z",
+      "planId": "pl_7297768cec",
       "text": "Saved micro app \"Ownership Diagram\" (svg)"
     },
     {
-      "at": "2026-11-27T23:33:27.268Z",
-      "planId": "pl_a8ad9ffe6d",
+      "at": "2026-12-04T18:51:47.312Z",
+      "planId": "pl_7297768cec",
       "text": "Saved micro app \"Borrow Checker Quiz\" (html)"
     },
     {
-      "at": "2026-11-27T23:33:27.263Z",
-      "planId": "pl_a8ad9ffe6d",
+      "at": "2026-12-04T18:51:47.306Z",
+      "planId": "pl_7297768cec",
       "text": "Logged 30 min on LR · Ownership and Borrowing"
     },
     {
-      "at": "2026-11-27T23:33:27.260Z",
-      "planId": "pl_a8ad9ffe6d",
+      "at": "2026-12-04T18:51:47.303Z",
+      "planId": "pl_7297768cec",
       "text": "Logged 45 min on LR · Getting Started"
     },
     {
-      "at": "2026-11-27T23:33:27.256Z",
-      "planId": "pl_a8ad9ffe6d",
-      "text": "Created LR-12"
+      "at": "2026-12-04T18:51:47.299Z",
+      "planId": "pl_3bb59ccb06",
+      "text": "Created WEB-8"
     },
     {
-      "at": "2026-11-27T23:33:27.253Z",
-      "planId": "pl_a8ad9ffe6d",
-      "text": "LR-5 moved Backlog → Review"
+      "at": "2026-12-04T18:51:47.295Z",
+      "planId": "pl_3bb59ccb06",
+      "text": "WEB-3 moved Backlog → Review"
     },
     {
-      "at": "2026-11-27T23:33:27.252Z",
-      "planId": "pl_a8ad9ffe6d",
-      "text": "LR-2 moved Backlog → In Progress"
+      "at": "2026-12-04T18:51:47.294Z",
+      "planId": "pl_3bb59ccb06",
+      "text": "WEB-2 moved Backlog → In Progress"
     },
     {
-      "at": "2026-11-27T23:33:27.249Z",
-      "planId": "pl_a8ad9ffe6d",
+      "at": "2026-12-04T18:51:47.290Z",
+      "planId": "pl_3bb59ccb06",
+      "text": "WEB · Design: completed \"Wireframes\", status not_started → in_progress"
+    },
+    {
+      "at": "2026-12-04T18:51:47.286Z",
+      "planId": "pl_7297768cec",
       "text": "LR · Ownership and Borrowing: completed \"Ownership rules\", status not_started → in_progress"
     },
     {
-      "at": "2026-11-27T23:33:27.245Z",
-      "planId": "pl_e7c0fb4d3f",
-      "text": "Created 3 tickets from chapters"
+      "at": "2026-12-04T18:51:47.282Z",
+      "planId": "pl_3bb59ccb06",
+      "text": "Created 7 tickets from sections"
     },
     {
-      "at": "2026-11-27T23:33:27.245Z",
-      "planId": "pl_e7c0fb4d3f",
+      "at": "2026-12-04T18:51:47.282Z",
+      "planId": "pl_3bb59ccb06",
       "text": "Created project plan WEB \"Portfolio Website\" with 3 chapters"
     },
     {
-      "at": "2026-11-27T23:33:27.241Z",
-      "planId": "pl_a8ad9ffe6d",
-      "text": "Created 11 tickets from sections"
-    },
-    {
-      "at": "2026-11-27T23:33:27.241Z",
-      "planId": "pl_a8ad9ffe6d",
+      "at": "2026-12-04T18:51:47.278Z",
+      "planId": "pl_7297768cec",
       "text": "Created study plan LR \"Learn Rust\" with 4 chapters"
     }
   ],
   "counters": {
-    "LR": 12,
-    "WEB": 3
+    "WEB": 8
   }
 }

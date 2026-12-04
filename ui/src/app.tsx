@@ -2,20 +2,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { applyDocumentTheme, type App as McpApp, type McpUiHostContext } from "@modelcontextprotocol/ext-apps"
 import type { CallToolResult, Tool } from "@modelcontextprotocol/client"
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react"
-import { BookOpenIcon, KanbanSquareIcon, LayoutDashboardIcon, LibraryIcon, Maximize2Icon, Minimize2Icon } from "lucide-react"
+import { CheckIcon, ChevronsUpDownIcon, DownloadIcon, ListIcon, Maximize2Icon, Minimize2Icon, PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { Progress } from "@/components/ui/progress"
 import { Spinner } from "@/components/ui/spinner"
 import { Toaster } from "@/components/ui/sonner"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import { downloadBackup } from "@/backup"
 import { BridgeContext, requestFor, resultText, type Bridge, type ViewRequest } from "@/bridge"
-import type { AnyView } from "@/types"
-import { BoardScreen } from "@/views/board"
-import { DashboardScreen } from "@/views/dashboard"
-import { LibraryScreen } from "@/views/library"
-import { PlanScreen } from "@/views/plan"
+import { pct } from "@/format"
+import type { AnyView, PlanRef, PlanTab } from "@/types"
+import { LibraryScreen } from "@/views/apps"
+import { PlanScreen, TAB_LABEL } from "@/views/plan"
+import { PlansScreen } from "@/views/plans"
 import { ViewerScreen } from "@/views/viewer"
 import { Skeleton } from "@/components/ui/skeleton"
 
@@ -34,7 +44,6 @@ export function Root() {
   const [host, setHost] = useState<McpUiHostContext>()
   const [busy, setBusy] = useState(0)
   const [waitingForTool, setWaitingForTool] = useState(false)
-  const lastPlan = useRef<string | undefined>(undefined)
   const sawToolTraffic = useRef(false)
   const appRef = useRef<McpApp | null>(null)
 
@@ -53,8 +62,6 @@ export function Root() {
 
   const show = useCallback(
     async (v: AnyView) => {
-      if (v.view === "plan") lastPlan.current = v.plan.id
-      if (v.view === "board" && v.plan) lastPlan.current = v.plan.id
       if (v.view === "app" && v.contentOmitted) {
         // Tool results that go to the model leave out the source. Load it here.
         setView({ ...v })
@@ -102,9 +109,9 @@ export function Root() {
   useEffect(() => {
     if (!isConnected || !app) return
     setHost(app.getHostContext())
-    // Opened without a tool result (for example from a resource link): show the dashboard.
+    // Opened without a tool result (for example from a resource link): the only plan, or the plan list.
     const t = setTimeout(() => {
-      if (!sawToolTraffic.current) void navigateRef.current({ view: "dashboard" })
+      if (!sawToolTraffic.current) void navigateRef.current({ view: "plan" })
     }, 1200)
     return () => clearTimeout(t)
   }, [isConnected, app])
@@ -149,10 +156,8 @@ export function Root() {
   appToolRef.current = async (name, args) => {
     switch (name) {
       case "show_view": {
-        const req = { ...args } as unknown as ViewRequest
-        if (!["dashboard", "plan", "board", "library", "app"].includes(String(args.view))) return toolText("Give view: dashboard, plan, board, library or app.", true)
-        if (args.view === "plan" && !args.plan) return toolText("Give plan (key, id or title) to show a plan.", true)
-        if (args.view === "app" && !args.app) return toolText("Give app (id or title) to show a micro app.", true)
+        const req = showViewRequest(args)
+        if (typeof req === "string") return toolText(req, true)
         try {
           const r = await callRaw("ui_view", req as unknown as Record<string, unknown>)
           if (!isView(r.structuredContent)) return toolText("The server sent no view.", true)
@@ -206,6 +211,7 @@ export function Root() {
       refresh: async () => {
         if (view) await navigate(requestFor(view))
       },
+      setTab: (tab: PlanTab) => setView((v) => (v?.view === "plan" ? { ...v, tab } : v)),
       call: async <T,>(name: string, args: Record<string, unknown>) => (await callRaw(name, args)).structuredContent as T,
       mutate: async (name, args, success) => {
         try {
@@ -248,59 +254,29 @@ export function Root() {
 
   const fullscreen = host?.displayMode === "fullscreen"
   const canFullscreen = host?.availableDisplayModes?.includes("fullscreen")
-  const active = view?.view === "app" ? "library" : view?.view
   // Full screen on phones: keep content out of notches and home bars.
   const inset = host?.safeAreaInsets
   const safeStyle = inset ? { paddingTop: inset.top, paddingRight: inset.right, paddingBottom: inset.bottom, paddingLeft: inset.left } : undefined
-
-  const goPlan = async () => {
-    if (lastPlan.current) return navigate({ view: "plan", plan: lastPlan.current })
-    try {
-      const b = await bridge.call<AnyView>("ui_view", { view: "board" })
-      if (b.view === "board" && b.plan) return navigate({ view: "plan", plan: b.plan.id })
-      toast.info("Create a plan first. Ask the assistant to make one.")
-    } catch (e) {
-      toast.error((e as Error).message)
-    }
-  }
-
-  const nav = [
-    { id: "dashboard", label: "Dashboard", icon: LayoutDashboardIcon, go: () => navigate({ view: "dashboard" }) },
-    { id: "plan", label: "Plan", icon: BookOpenIcon, go: goPlan },
-    { id: "board", label: "Board", icon: KanbanSquareIcon, go: () => navigate({ view: "board", plan: lastPlan.current }) },
-    { id: "library", label: "Library", icon: LibraryIcon, go: () => navigate({ view: "library" }) },
-  ] as const
+  const progress = view?.view === "plan" ? view.plan.progress : undefined
 
   return (
     <BridgeContext.Provider value={bridge}>
       <TooltipProvider delayDuration={300}>
         <div className={cn("flex flex-col", fullscreen && "min-h-screen")} style={safeStyle}>
           <header className="bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky top-0 z-20 flex items-center gap-2 border-b px-3 py-2 backdrop-blur">
-            <div className="flex items-center gap-2 pr-1 font-semibold tracking-tight" translate="no">
-              <span aria-hidden="true" className="bg-primary text-primary-foreground grid size-6 place-items-center rounded-md text-[11px] font-bold">
-                CV
-              </span>
-              <span className="hidden sm:inline">chapter-view</span>
-            </div>
-            <nav aria-label="Views" className="bg-muted flex items-center gap-0.5 rounded-lg p-[3px]">
-              {nav.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() => void n.go()}
-                  aria-current={active === n.id ? "page" : undefined}
-                  className={cn(
-                    "text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-[color,background-color,box-shadow] outline-none focus-visible:ring-[3px]",
-                    active === n.id && "bg-background text-foreground shadow-sm",
-                  )}
-                >
-                  <n.icon className="size-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">{n.label}</span>
-                  <span className="sr-only sm:hidden">{n.label}</span>
-                </button>
-              ))}
-            </nav>
+            <span aria-hidden="true" translate="no" className="bg-primary text-primary-foreground grid size-6 shrink-0 place-items-center rounded-md text-[11px] font-bold">
+              CV
+            </span>
+            <PlanMenu view={view} bridge={bridge} />
             <div className="flex-1" />
+            {progress && (
+              <div className="flex shrink-0 items-center gap-2" title={view?.view === "plan" && view.plan.kind === "project" ? "Tickets done" : "Sections done"}>
+                <Progress value={Math.round(progress.ratio * 100)} className="hidden h-1.5 w-20 sm:block" aria-hidden="true" />
+                <span className="text-muted-foreground text-xs font-medium tabular-nums" aria-label={`Progress ${pct(progress.ratio)}`}>
+                  {pct(progress.ratio)}
+                </span>
+              </div>
+            )}
             {(busy > 0 || waitingForTool) && <Spinner className="text-muted-foreground size-4" aria-label="Loading" />}
             {canFullscreen && (
               <Tooltip>
@@ -322,12 +298,10 @@ export function Root() {
           <main className="min-w-0 p-3 sm:p-4">
             {!view ? (
               <ContentSkeleton label={waitingForTool ? "Waiting for the assistant…" : "Loading…"} />
-            ) : view.view === "dashboard" ? (
-              <DashboardScreen v={view} />
+            ) : view.view === "plans" ? (
+              <PlansScreen v={view} />
             ) : view.view === "plan" ? (
-              <PlanScreen v={view} />
-            ) : view.view === "board" ? (
-              <BoardScreen v={view} />
+              <PlanScreen key={view.plan.id} v={view} />
             ) : view.view === "library" ? (
               <LibraryScreen v={view} />
             ) : (
@@ -341,6 +315,90 @@ export function Root() {
   )
 }
 
+/** The plan menu in the header: switch plan, all plans, new plan, backup. */
+function PlanMenu({ view, bridge: b }: { view: AnyView | undefined; bridge: Bridge }) {
+  const plans: PlanRef[] = !view ? [] : view.view === "plans" ? view.plans.filter((p) => !p.archived) : view.plans
+  const currentId = view?.view === "plan" ? view.plan.id : view?.view === "app" ? view.app.planId : undefined
+  const current = view?.view === "plan" ? view.plan : plans.find((p) => p.id === currentId)
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" className="min-w-0 gap-1.5 px-2" aria-label={current ? `Plan: ${current.key} ${current.title}. Change plan` : "Plans menu"}>
+          {current ? (
+            <>
+              <span translate="no" className="font-mono text-xs font-semibold">
+                {current.key}
+              </span>
+              <span className="min-w-0 truncate font-medium">{current.title}</span>
+            </>
+          ) : (
+            <span className="font-medium">{view?.view === "library" ? "Micro Apps" : "All Plans"}</span>
+          )}
+          <ChevronsUpDownIcon className="text-muted-foreground size-3.5 shrink-0" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64 max-w-[calc(100vw-1.5rem)]">
+        {plans.length > 0 && <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">Switch Plan</DropdownMenuLabel>}
+        {plans.map((p) => (
+          <DropdownMenuItem key={p.id} onSelect={() => void b.navigate({ view: "plan", plan: p.id })}>
+            {p.id === currentId ? <CheckIcon aria-hidden="true" /> : <span className="size-4 shrink-0" aria-hidden="true" />}
+            <span translate="no" className="font-mono text-xs font-semibold">
+              {p.key}
+            </span>
+            <span className="min-w-0 truncate">{p.title}</span>
+          </DropdownMenuItem>
+        ))}
+        {plans.length > 0 && <DropdownMenuSeparator />}
+        <DropdownMenuItem onSelect={() => void b.navigate({ view: "plans" })}>
+          <ListIcon aria-hidden="true" /> All Plans
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void b.ask("Help me make a new plan and save it with chapter-view. Ask me first if it is a study plan or a project plan.")}>
+          <PlusIcon aria-hidden="true" /> New Plan
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => void downloadBackup(b)}>
+          <DownloadIcon aria-hidden="true" /> Download Backup
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** Turn show_view arguments into a view request, or an error text for Claude. */
+function showViewRequest(args: Record<string, unknown>): ViewRequest | string {
+  const str = (k: string) => (typeof args[k] === "string" && (args[k] as string).trim() ? (args[k] as string) : undefined)
+  const plan = str("plan")
+  switch (args.view) {
+    case "plans":
+    case "dashboard":
+      return { view: "plans" }
+    case "plan": {
+      if (!plan) return "Give plan (key, id or title) to show a plan."
+      const tab = str("tab") as PlanTab | undefined
+      if (tab && !(tab in TAB_LABEL)) return "tab must be chapters, milestones, board, apps, original or time."
+      return {
+        view: "plan",
+        plan,
+        tab,
+        chapter: str("chapter") ?? (typeof args.chapter === "number" ? String(args.chapter) : undefined),
+        filter: str("filter"),
+        query: str("query"),
+      }
+    }
+    case "board":
+      return { view: "plan", plan, tab: "board", filter: str("filter") }
+    case "apps":
+    case "library":
+      return plan ? { view: "plan", plan, tab: "apps", query: str("query") } : { view: "library", query: str("query") }
+    case "app": {
+      const app = str("app")
+      if (!app) return "Give app (id or title) to show a micro app."
+      return { view: "app", app, version: typeof args.version === "number" ? args.version : undefined }
+    }
+  }
+  return "Give view: plans, plan, board, apps or app."
+}
+
 function toolText(text: string, isError = false): CallToolResult {
   return { content: [{ type: "text", text }], ...(isError && { isError: true }) }
 }
@@ -350,12 +408,13 @@ const APP_TOOLS: Tool[] = [
     name: "show_view",
     title: "Show a chapter-view screen",
     description:
-      "Switch the open chapter-view view to the dashboard, a plan, a ticket board, the micro app library or one micro app, instead of opening a new view.\nview: dashboard | plan | board | library | app. plan: plan key, id or title (needed for plan). chapter: chapter number or title to open in a plan. filter: board ticket filter. query: library search. app: micro app id or title (needed for app).",
+      "Switch the open chapter-view view instead of opening a new view: the plan list, a plan (on a tab), a project plan's board, a plan's micro apps or one micro app.\nview: plans | plan | board | apps | app. plan: plan key, id or title (needed for plan). tab: chapters, milestones, board, apps, original or time (view plan). chapter: chapter number or title to open in a plan. filter: board ticket filter. query: micro app search (view apps; with no plan: micro apps without a plan). app: micro app id or title (needed for app).",
     inputSchema: {
       type: "object",
       properties: {
-        view: { type: "string", enum: ["dashboard", "plan", "board", "library", "app"] },
+        view: { type: "string", enum: ["plans", "plan", "board", "apps", "app"] },
         plan: { type: "string" },
+        tab: { type: "string", enum: ["chapters", "milestones", "board", "apps", "original", "time"] },
         chapter: { type: "string" },
         filter: { type: "string" },
         query: { type: "string" },
@@ -374,21 +433,19 @@ const APP_TOOLS: Tool[] = [
   {
     name: "get_view_state",
     title: "Read the chapter-view screen",
-    description: "Tell which chapter-view screen the user has open now: the view, the plan and the current chapter.",
+    description: "Tell which chapter-view screen the user has open now: the view, the plan, the tab and the current chapter.",
     inputSchema: { type: "object", properties: {} },
   },
 ]
 
 function describeForModel(v: AnyView): string {
   switch (v.view) {
-    case "dashboard":
-      return `The user is viewing the chapter-view dashboard (${v.plans.length} plans).`
+    case "plans":
+      return `The user is viewing the chapter-view plan list (${v.plans.length} plans).`
     case "plan":
-      return `The user is viewing plan ${v.plan.key} "${v.plan.title}" in chapter-view.${v.plan.currentChapter ? ` Current chapter: "${v.plan.currentChapter.title}".` : ""}`
-    case "board":
-      return v.plan ? `The user is viewing the ticket board of plan ${v.plan.key} "${v.plan.title}" in chapter-view.` : "The user is viewing an empty board in chapter-view."
+      return `The user is viewing the ${TAB_LABEL[v.tab]} tab of ${v.plan.kind} plan ${v.plan.key} "${v.plan.title}" in chapter-view.${v.plan.currentChapter ? ` Up next: "${v.plan.currentChapter.title}".` : ""}`
     case "library":
-      return `The user is viewing the chapter-view micro app library (${v.apps.length} apps).`
+      return v.query ? `The user is viewing chapter-view micro apps that match "${v.query}" (${v.apps.length}).` : `The user is viewing chapter-view micro apps without a plan (${v.apps.length}).`
     case "app":
       return `The user is viewing saved micro app "${v.app.title}" (id ${v.app.id}, version ${v.version.version}) in chapter-view.`
   }

@@ -353,7 +353,14 @@ pub struct CreatePlanInput {
     pub columns: Vec<ColumnInput>,
 }
 
+/// Study plans have no board, so tickets are refused. Old study plans may still
+/// hold tickets from before; they are kept and show again if the plan becomes a project.
+const STUDY_NO_TICKETS: &str = "Study plans have no board, so they have no tickets. To track work as tickets, make it a project plan (kind: \"project\").";
+
 pub fn create_plan(store: &Store, input: CreatePlanInput) -> Result<(Plan, Vec<Ticket>)> {
+    if input.create_tickets != TicketMode::None && input.kind.unwrap_or_default() == PlanKind::Study {
+        return user(format!("{STUDY_NO_TICKETS} Or leave createTickets out."));
+    }
     let source = input.source.as_deref().filter(|s| !s.trim().is_empty());
     if source.is_none() && input.chapters.is_empty() {
         return user("Give the plan as `source` text (markdown, outline or JSON) or as a `chapters` list.");
@@ -410,7 +417,6 @@ pub fn create_plan(store: &Store, input: CreatePlanInput) -> Result<(Plan, Vec<T
         if input.create_tickets != TicketMode::None {
             let first = plan.columns.iter().find(|c| !c.done).unwrap_or(&plan.columns[0]).id.clone();
             let done_col = done_column(&plan).id.clone();
-            let study = plan.kind == PlanKind::Study;
             for ch in &plan.chapters {
                 if input.create_tickets == TicketMode::Chapters {
                     made.push(add_ticket(
@@ -420,7 +426,7 @@ pub fn create_plan(store: &Store, input: CreatePlanInput) -> Result<(Plan, Vec<T
                             title: ch.title.clone(),
                             description: Some(ch.summary.clone()),
                             chapter_id: Some(ch.id.clone()),
-                            ticket_type: Some(if study { TicketType::Study } else { TicketType::Story }),
+                            ticket_type: Some(TicketType::Story),
                             status: Some(if ch.status == ChapterStatus::Done { done_col.clone() } else { first.clone() }),
                             ..Default::default()
                         },
@@ -434,7 +440,7 @@ pub fn create_plan(store: &Store, input: CreatePlanInput) -> Result<(Plan, Vec<T
                                 title: s.title.clone(),
                                 chapter_id: Some(ch.id.clone()),
                                 section_id: Some(s.id.clone()),
-                                ticket_type: Some(if study { TicketType::Study } else { TicketType::Task }),
+                                ticket_type: Some(TicketType::Task),
                                 status: Some(if s.done { done_col.clone() } else { first.clone() }),
                                 ..Default::default()
                             },
@@ -751,6 +757,9 @@ pub fn create_tickets(store: &Store, plan_ref: &str, tickets: Vec<TicketInput>) 
     }
     store.mutate(|db| {
         let pi = find_plan(db, plan_ref)?;
+        if db.plans[pi].kind == PlanKind::Study {
+            return user(format!("{} is a study plan. {STUDY_NO_TICKETS} To change it: save_plan with plan and kind.", db.plans[pi].key));
+        }
         let made = tickets.into_iter().map(|t| add_ticket(db, pi, t)).collect::<Result<Vec<_>>>()?;
         db.plans[pi].updated_at = now();
         let pid = db.plans[pi].id.clone();
