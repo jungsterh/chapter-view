@@ -206,11 +206,12 @@ async fn to_callback(http: &reqwest::Client, url: &str, client_id: &str, provide
     let r = http.get(format!("{url}/oauth/provider")).query(&form).send().await.unwrap();
     assert_eq!(r.status(), 303, "the button goes to Supabase");
     let cookie = r.headers()["set-cookie"].to_str().unwrap().to_string();
-    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax") && cookie.contains("Path=/oauth/callback"), "{cookie}");
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax") && cookie.contains("Path=/oauth;"), "{cookie}");
     let cookie = cookie.split(';').next().unwrap().to_string();
     let to_supabase = location(&r);
     assert_eq!(query_param(&to_supabase, "provider").as_deref(), Some(provider));
-    assert_eq!(query_param(&to_supabase, "redirect_to"), Some(format!("{url}/oauth/callback")));
+    let redirect_to = query_param(&to_supabase, "redirect_to").unwrap();
+    assert!(redirect_to.starts_with(&format!("{url}/oauth/callback/")), "{redirect_to}");
     assert_eq!(query_param(&to_supabase, "code_challenge_method").as_deref(), Some("s256"));
     let r = http.get(&to_supabase).send().await.unwrap();
     assert_eq!(r.status(), 303, "Supabase sends the browser back");
@@ -351,19 +352,19 @@ async fn callback_needs_the_same_browser() {
     // No cookie, or another browser's cookie: refused.
     let r = http.get(&callback).send().await.unwrap();
     assert_eq!(r.status(), 400);
-    let r = http.get(&callback).header("cookie", "cv_flow=someone-elses-flow").send().await.unwrap();
+    let r = http.get(&callback).header("cookie", "cv_browser=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").send().await.unwrap();
     assert_eq!(r.status(), 400);
-    // The right browser: it works, and the cookie is cleared.
+    // The right browser: it still works (the wrong tries did not use it up).
     let r = http.get(&callback).header("cookie", &cookie).send().await.unwrap();
     assert_eq!(r.status(), 303);
-    assert!(r.headers()["set-cookie"].to_str().unwrap().contains("Max-Age=0"));
     // A second time: refused (the flow and the Supabase code are used).
     let r = http.get(&callback).header("cookie", &cookie).send().await.unwrap();
     assert_eq!(r.status(), 400);
 
     // A provider error comes back as a page, not a crash.
-    let (_, cookie) = to_callback(&http, &url, &cid, "github").await;
-    let r = http.get(format!("{url}/oauth/callback?error=access_denied&error_description=User+said+no")).header("cookie", &cookie).send().await.unwrap();
+    let (callback, cookie) = to_callback(&http, &url, &cid, "github").await;
+    let callback = callback.split('?').next().unwrap().to_string();
+    let r = http.get(format!("{callback}?error=access_denied&error_description=User+said+no")).header("cookie", &cookie).send().await.unwrap();
     assert_eq!(r.status(), 400);
     assert!(r.text().await.unwrap().contains("User said no"));
 
@@ -384,6 +385,31 @@ async fn callback_needs_the_same_browser() {
     let r = http.get(format!("{url}/oauth/provider")).query(&form).send().await.unwrap();
     assert_eq!(r.status(), 400);
     assert!(r.headers().get("set-cookie").is_none(), "no flow was started");
+}
+
+/// Sign-ins in two tabs of one browser do not replace each other.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_tabs_in_one_browser() {
+    let fake = start_fake().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = start(&dir.path().join("data.json"), &fake, &[]);
+    let http = client();
+    let url = s.url.clone();
+    let cid = register(&http, &url).await;
+    // Tab 1 starts, then tab 2 starts with the browser cookie from tab 1.
+    let (first, cookie) = to_callback(&http, &url, &cid, "github").await;
+    let mut form = request(&cid);
+    form.push(("provider", "gitlab".into()));
+    let r = http.get(format!("{url}/oauth/provider")).query(&form).header("cookie", &cookie).send().await.unwrap();
+    assert_eq!(r.status(), 303);
+    assert!(r.headers()["set-cookie"].to_str().unwrap().starts_with(&format!("{cookie};")), "the same browser keeps its id");
+    let second = location(&http.get(location(&r)).send().await.unwrap());
+    // Both finish, in any order.
+    for cb in [&first, &second] {
+        let r = http.get(cb).header("cookie", &cookie).send().await.unwrap();
+        assert_eq!(r.status(), 303, "{}", r.text().await.unwrap());
+        assert!(location(&r).starts_with(CALLBACK));
+    }
 }
 
 /// A provider account can refresh its token, and the server still answers

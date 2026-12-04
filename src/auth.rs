@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
-use axum::extract::{Form, Query, Request, State};
+use axum::extract::{Form, Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -64,8 +64,10 @@ const UNKNOWN_USER: &str = "*";
 const FLOW_TTL: i64 = 10 * 60;
 /// Most provider sign-ins in progress at one time, so the map has a bound.
 const MAX_FLOWS: usize = 1000;
-/// The cookie that ties the Supabase callback to the browser that started the sign-in.
-const FLOW_COOKIE: &str = "cv_flow";
+/// A random id for the browser. Each sign-in is tied to it, so the callback
+/// works only in the browser that started the sign-in. One cookie for all
+/// sign-ins, so sign-ins in two tabs do not replace each other.
+const BROWSER_COOKIE: &str = "cv_browser";
 /// Tenant names of provider accounts start with this. Password user names are
 /// at most 32 characters, and these are 39, so the two cannot be the same.
 const ACCOUNT_PREFIX: &str = "sb-";
@@ -300,6 +302,8 @@ struct Account {
 struct Flow {
     params: AuthorizeParams,
     verifier: String,
+    /// SHA-256 of the browser cookie.
+    browser: String,
     exp: i64,
 }
 
@@ -592,7 +596,7 @@ impl Auth {
     // -------------------------------------------------------------- provider sign-in
 
     /// Keep a new sign-in. `None` when too many are in progress.
-    fn start_flow(&self, params: AuthorizeParams) -> Option<(String, String)> {
+    fn start_flow(&self, params: AuthorizeParams, browser: &str) -> Option<(String, String)> {
         let mut flows = self.flows.lock().unwrap();
         let t = now();
         flows.retain(|_, f| f.exp > t);
@@ -601,13 +605,19 @@ impl Auth {
         }
         let id = random_token();
         let verifier = random_token();
-        flows.insert(id.clone(), Flow { params, verifier: verifier.clone(), exp: t + FLOW_TTL });
+        flows.insert(id.clone(), Flow { params, verifier: verifier.clone(), browser: sha256_b64(browser), exp: t + FLOW_TTL });
         Some((id, verifier))
     }
 
-    /// Take out a sign-in. Each can finish one time only.
-    fn take_flow(&self, id: &str) -> Option<Flow> {
-        self.flows.lock().unwrap().remove(id).filter(|f| f.exp > now())
+    /// Take out a sign-in, if this browser started it. Each can finish one
+    /// time only. Another browser's try leaves the sign-in in place.
+    fn take_flow(&self, id: &str, browser: Option<&str>) -> Option<Flow> {
+        let mut flows = self.flows.lock().unwrap();
+        let ours = flows.get(id).is_some_and(|f| browser.is_some_and(|b| sha256_b64(b) == f.browser));
+        if !ours {
+            return None;
+        }
+        flows.remove(id).filter(|f| f.exp > now())
     }
 
     /// Ask Supabase who signed in, with the code from its redirect and our PKCE verifier.
@@ -695,7 +705,7 @@ pub fn routes(auth: Shared) -> Router {
         .route("/oauth/register", post(register))
         .route("/oauth/authorize", get(authorize_page).post(authorize_submit))
         .route("/oauth/provider", get(provider_start))
-        .route("/oauth/callback", get(provider_callback))
+        .route("/oauth/callback/{flow}", get(provider_callback))
         .route("/oauth/token", post(token));
     if prm_path != "/.well-known/oauth-protected-resource" {
         r = r.route(&prm_path, get(protected_resource));
@@ -1043,7 +1053,7 @@ fn send_code(a: &Auth, p: &AuthorizeParams, user: &str) -> Response {
 }
 
 /// A provider button (a link): start the Supabase PKCE flow on the server side.
-async fn provider_start(State(a): State<Shared>, Query(p): Query<AuthorizeParams>) -> Response {
+async fn provider_start(State(a): State<Shared>, headers: HeaderMap, Query(p): Query<AuthorizeParams>) -> Response {
     if let Err(r) = check_authorize(&a, &p) {
         return *r;
     }
@@ -1053,10 +1063,13 @@ async fn provider_start(State(a): State<Shared>, Query(p): Query<AuthorizeParams
         return error_page("Unknown sign-in provider.");
     }
     let params = AuthorizeParams { username: None, password: None, provider: None, ..p };
-    let Some((flow, verifier)) = a.start_flow(params) else {
+    let browser = cookie_value(&headers, BROWSER_COOKIE).filter(|v| v.len() == 43 && v.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'));
+    let browser = browser.map(String::from).unwrap_or_else(random_token);
+    let Some((flow, verifier)) = a.start_flow(params, &browser) else {
         return error_page("Too many sign-ins are in progress. Wait a minute, then try again.");
     };
-    let callback = format!("{}/oauth/callback", a.issuer());
+    // The flow id is in the path, so Supabase's redirect URL list needs one entry: /oauth/callback/**.
+    let callback = format!("{}/oauth/callback/{flow}", a.issuer());
     let url = format!(
         "{}/auth/v1/authorize?provider={}&redirect_to={}&code_challenge={}&code_challenge_method=s256",
         sb.url,
@@ -1067,7 +1080,7 @@ async fn provider_start(State(a): State<Shared>, Query(p): Query<AuthorizeParams
     // The cookie ties the callback to this browser, so a sign-in that someone
     // else started cannot be finished here, and the reverse.
     let secure = if a.issuer().starts_with("https://") { "; Secure" } else { "" };
-    let cookie = format!("{FLOW_COOKIE}={flow}; Path=/oauth/callback; Max-Age={FLOW_TTL}; HttpOnly; SameSite=Lax{secure}");
+    let cookie = format!("{BROWSER_COOKIE}={browser}; Path=/oauth; Max-Age={FLOW_TTL}; HttpOnly; SameSite=Lax{secure}");
     let mut res = no_store(Redirect::to(&url).into_response());
     if let Ok(v) = HeaderValue::from_str(&cookie) {
         res.headers_mut().insert(header::SET_COOKIE, v);
@@ -1098,16 +1111,10 @@ fn cookie_value<'h>(headers: &'h HeaderMap, name: &str) -> Option<&'h str> {
 
 /// Supabase sends the browser back here after the provider. Find out who
 /// signed in, make or find their account, then go back to the client.
-async fn provider_callback(State(a): State<Shared>, headers: HeaderMap, Query(q): Query<CallbackParams>) -> Response {
+async fn provider_callback(State(a): State<Shared>, headers: HeaderMap, UrlPath(flow): UrlPath<String>, Query(q): Query<CallbackParams>) -> Response {
     let Some(sb) = a.cfg.supabase.clone() else { return error_page("Sign-in with a provider is not turned on.") };
-    let flow = cookie_value(&headers, FLOW_COOKIE).and_then(|id| a.take_flow(id));
-    let mut res = callback_result(&a, &sb, flow, q).await;
-    // Clear the cookie in every case.
-    let secure = if a.issuer().starts_with("https://") { "; Secure" } else { "" };
-    if let Ok(v) = HeaderValue::from_str(&format!("{FLOW_COOKIE}=; Path=/oauth/callback; Max-Age=0; HttpOnly; SameSite=Lax{secure}")) {
-        res.headers_mut().insert(header::SET_COOKIE, v);
-    }
-    res
+    let flow = a.take_flow(&flow, cookie_value(&headers, BROWSER_COOKIE));
+    callback_result(&a, &sb, flow, q).await
 }
 
 async fn callback_result(a: &Auth, sb: &SupabaseConfig, flow: Option<Flow>, q: CallbackParams) -> Response {
