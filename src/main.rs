@@ -12,8 +12,9 @@
 //!   --cors <list>   comma-separated browser origins allowed to call /mcp, or * (default: none,
 //!                   or $CHAPTER_VIEW_CORS_ORIGINS). Only needed for browser-based hosts/inspectors.
 //!
-//! Login (HTTP only): set CHAPTER_VIEW_AUTH_SECRET, CHAPTER_VIEW_USERS and
-//! CHAPTER_VIEW_PUBLIC_URL. See `auth.rs` and the README.
+//! Login (HTTP only): set CHAPTER_VIEW_AUTH_SECRET and CHAPTER_VIEW_PUBLIC_URL, then
+//! CHAPTER_VIEW_USERS (passwords) and/or CHAPTER_VIEW_SUPABASE_URL and
+//! CHAPTER_VIEW_SUPABASE_KEY (sign-in with Google, GitHub, ...). See `auth.rs` and the README.
 
 use std::sync::Arc;
 
@@ -123,7 +124,7 @@ async fn main() -> Result<()> {
     let shown_path = if mcp_path == "/mcp" { mcp_path.clone() } else { format!("{}…", mcp_path.chars().take(8).collect::<String>()) };
     eprintln!("[{SERVER_NAME}] ready on http://{}{shown_path} · data {}", listener.local_addr()?, data.display());
     match &login {
-        Some(a) => eprintln!("[{SERVER_NAME}] login on · {} user(s)", a.users().count()),
+        Some(a) => eprintln!("[{SERVER_NAME}] login on · {}", a.summary()),
         None if host != "127.0.0.1" && host != "localhost" => eprintln!(
             "[{SERVER_NAME}] warning: login is off. Anyone with the URL can read and change the data. Set CHAPTER_VIEW_AUTH_SECRET and CHAPTER_VIEW_USERS."
         ),

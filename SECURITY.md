@@ -2,7 +2,7 @@
 
 ## Scope and deployment model
 
-Chapter View stores plans, notes, tickets and executable micro-app source. Treat all as potentially private. The current HTTP transport has no user authentication; a random MCP path is a bearer-like shared secret, not a substitute for identity or authorization. Do not describe this deployment as multi-tenant or safe for unrestricted public use.
+Chapter View stores plans, notes, tickets and executable micro-app source. Treat all as potentially private. Without login, the HTTP transport has no user authentication; a random MCP path is a bearer-like shared secret, not a substitute for identity or authorization. With login on (`src/auth.rs`), each user has a separate data file, and every MCP request needs a valid access token. Sign-up through Supabase providers is open to anyone up to `CHAPTER_VIEW_MAX_ACCOUNTS`; keep that limit and `CHAPTER_VIEW_MAX_DATA_MB` set on public deployments. Supabase is trusted to say who signed in; the owner mapping uses only a verified email.
 
 Prefer local stdio for private use. For HTTP, use HTTPS, a high-entropy unique MCP path, restricted allowed hosts/origins and a trusted network or authenticated access layer where compatible with the MCP host. Do not share the complete connector URL. Stop unused tunnels, rotate exposed paths, and restrict access to data and backups. Host validation and CORS do not authenticate users.
 

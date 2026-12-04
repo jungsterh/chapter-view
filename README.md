@@ -110,12 +110,17 @@ To test each deploy automatically, add these repo secrets in **GitHub → Settin
 
 ### Login (OAuth)
 
-For a public URL, turn login on. The server is then its own OAuth 2.1 authorization server, so you need no outside identity provider. Claude (web, Desktop, mobile, Claude Code) and ChatGPT find it by themselves: they register, open the sign-in page, and keep the tokens.
+For a public URL, turn login on. The server is then its own OAuth 2.1 authorization server. Claude (web, Desktop, mobile, Claude Code) and ChatGPT find it by themselves: they register, open the sign-in page, and keep the tokens.
+
+People sign in in one of two ways. You can turn on one or both:
+
+- **Providers through Supabase** (Google, GitHub and others). Use this to share chapter-view. People make their own account the first time they sign in, so you do not make users. See [Sign-in with Google, GitHub and others](#sign-in-with-google-github-and-others-supabase).
+- **Passwords** in `CHAPTER_VIEW_USERS`, for you and for tests.
 
 | Variable | Value |
 |---|---|
 | `CHAPTER_VIEW_AUTH_SECRET` | At least 32 random characters. It signs the tokens. A new value signs everyone out. |
-| `CHAPTER_VIEW_USERS` | `name:password`, comma-separated. Names: a-z, 0-9, `-`, `_`. Passwords: 12 characters or more, no commas. |
+| `CHAPTER_VIEW_USERS` | `name:password`, comma-separated. Names: a-z, 0-9, `-`, `_`. Passwords: 12 characters or more, no commas. Optional when Supabase sign-in is on. |
 | `CHAPTER_VIEW_PUBLIC_URL` | The public `https://` address of the server, without a path. On Railway it comes from `RAILWAY_PUBLIC_DOMAIN`. |
 
 - **Each user has their own data.** The owner keeps the existing data file (`/data/data.json`), so turning on login loses nothing. Other users get `users/<name>.json` next to it.
@@ -126,6 +131,29 @@ For a public URL, turn login on. The server is then its own OAuth 2.1 authorizat
 - After 10 wrong passwords for a user in 15 minutes, sign-in for that user stops for 15 minutes.
 
 The server stops at start with a clear message when a value is missing or too short. Login applies to HTTP mode only; stdio (Claude Desktop on your computer) needs none.
+
+#### Sign-in with Google, GitHub and others (Supabase)
+
+The sign-in page shows a **Continue with …** button for each provider (a link, so that Chrome lets Supabase redirect on to the provider). The button sends the person to [Supabase Auth](https://supabase.com/docs/guides/auth), which signs them in with the provider and sends them back. The server then finishes the sign-in (Supabase PKCE flow, on the server side), makes the account if it is new, and goes back to Claude. The server keeps only the Supabase user id, email and provider in `auth.json`. It keeps no Supabase token.
+
+1. In Supabase, open **Authentication → Sign In / Providers**. Turn on the providers that you want, and give each one its client id and secret (each provider page in Supabase shows how to get them).
+2. Open **Authentication → URL Configuration**. Under **Redirect URLs**, add `https://<your-domain>/oauth/callback/**` (each sign-in has its own address under it).
+3. Open **Project Settings → API Keys** and copy the project URL and the **publishable** (anon) key. Do not use a secret key.
+4. Add these variables on the server, and deploy:
+
+| Variable | Value |
+|---|---|
+| `CHAPTER_VIEW_SUPABASE_URL` | The project URL, for example `https://abcd.supabase.co`. |
+| `CHAPTER_VIEW_SUPABASE_KEY` | The publishable (anon) key. |
+| `CHAPTER_VIEW_PROVIDERS` | Providers to show, in order, with Supabase names: for example `google,github,azure,discord`. Default: `google,github`. Each one must be on in Supabase. |
+| `CHAPTER_VIEW_OWNER_EMAIL` | Your email. When you sign in with a provider that gives this email as verified, you get the owner's data (the main data file). |
+| `CHAPTER_VIEW_MAX_ACCOUNTS` | Most accounts that people can make. Default `100`. When it is reached, new people see "No space for new accounts"; people with an account can still sign in. `0` closes sign-up. |
+| `CHAPTER_VIEW_MAX_DATA_MB` | Largest data for each account, in MB. Default `20`. A change that makes the data bigger than this is refused. The owner and password users have no limit. |
+| `CHAPTER_VIEW_SUPPORT_URL` | Optional. An `https://` page where people can help pay for the server (GitHub Sponsors, Ko-fi, a Stripe Payment Link). The sign-in page shows it as a small link. |
+
+- **Each account has its own data**, in `users/sb-<Supabase user id>.json`. The same person with the same provider always gets the same account.
+- **Remove an account:** delete its entry under `accounts` in `auth.json` (stop the server first). Its access stops at once, and its data file stays. To block the person from coming back, also block them in Supabase (**Authentication → Users**).
+- `CHAPTER_VIEW_USERS` is optional with Supabase. Keep a `smoke` user there for the live smoke test.
 
 ### Use it the Claude way: pinned, side panel, live
 
@@ -181,7 +209,7 @@ The dashboard has a **Download Backup** button: one JSON file with all your data
 
 - The widget and every micro app run in sandboxed iframes. Micro apps get no access to the widget, the host or your data.
 - The UI resource declares a CSP. Outside scripts can load only from `cdn.jsdelivr.net`, `unpkg.com`, `esm.sh` and `cdn.tailwindcss.com` (for React and Mermaid micro apps).
-- HTTP mode can require [login](#login-oauth) (OAuth 2.1 with PKCE, dynamic client registration, rotating refresh tokens), with separate data for each user.
+- HTTP mode can require [login](#login-oauth) (OAuth 2.1 with PKCE, dynamic client registration, rotating refresh tokens), with separate data for each user. People can sign up with Google, GitHub and other providers through Supabase, with limits on accounts and data size.
 - HTTP mode checks the `Host` header (only localhost by default) and rejects browser requests from other origins, unless you allow them with `--cors`.
 - The HTTP server is stateless, so a redeploy does not break an open chat.
 - Each tool call writes one log line: tool name, result, time and the names of the arguments. It never logs your content; quoted text in error messages is replaced with "…".
