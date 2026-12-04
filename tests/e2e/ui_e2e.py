@@ -335,6 +335,10 @@ def main() -> int:
             tabs = f.get_by_role("tab").all_inner_texts()
             check("project plan tabs: Board, Milestones, Apps, Original", [t.strip() for t in tabs] == ["Board", "Milestones", "Apps", "Original"], str(tabs))
             shot(page, "04-board")
+            f.get_by_role("button", name="Export Markdown").click()
+            page.wait_for_timeout(500)
+            dl = json.dumps(page.evaluate("window.__host.downloads"))
+            check("Export Markdown downloads the plan as a .md file", "WEB-portfolio-website.md" in dl and "- [x] Wireframes" in dl and "WEB-8 [To Do]" in dl, dl[:300])
             card = f.locator("[data-ticket]", has_text="Blog engine").locator("button").first
             card.focus()
             page.keyboard.press("Alt+ArrowRight")

@@ -53,6 +53,10 @@ def main() -> int:
             expect(f.get_by_role("navigation", name="Columns")).to_be_visible(timeout=10000)
 
         open_web()
+        with page.expect_download() as d:
+            f.get_by_role("button", name="Export Markdown").tap()
+        md = Path(d.value.path()).read_text()
+        check("Export Markdown downloads a .md file in the preview", d.value.suggested_filename == "WEB-portfolio-website.md" and "- [x] Wireframes" in md, d.value.suggested_filename)
         # Bring the ticket near the top of the screen first, as a person would scroll.
         # (Playwright cannot scroll a pop-up menu inside an iframe into view.)
         move = f.get_by_role("button", name="Move WEB-7")

@@ -239,4 +239,6 @@ fn study_plans_have_no_tickets() {
     assert_eq!(v["structuredContent"]["plan"]["progress"], v["structuredContent"]["plan"]["chapterProgress"], "study progress counts sections");
     let all = text(&run(&store, "export", json!({})));
     assert!(all.contains("Read chapter 1"), "the ticket is still stored");
+    let md = text(&run(&store, "export", json!({ "plan": "LR", "format": "markdown" })));
+    assert!(md.contains("Kind: study") && !md.contains("Read chapter 1"), "a study plan exports without tickets: {md}");
 }

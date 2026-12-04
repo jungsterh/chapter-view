@@ -309,10 +309,49 @@ export class Engine {
     return `Created ${made.join(", ")}.`
   }
 
+  /** Plan as markdown. Same layout as `export_plan_markdown` in src/views.rs. */
+  exportMarkdown(ref: string): string {
+    const p = this.plan(ref)
+    const s = this.summarizePlan(p)
+    const study = p.kind === "study"
+    const pc = (r: number) => `${Math.round(r * 100)}%`
+    const ts = study ? [] : this.db.tickets.filter((t) => t.planId === p.id)
+    const col = (id: string) => p.columns.find((c) => c.id === id)?.name ?? id
+    const out: string[] = [`# ${p.title}\n`]
+    out.push(
+      study
+        ? `Key: ${p.key} · Kind: study · Chapters: ${pc(s.chapterProgress.ratio)} · Time: ${s.minutes} min\n`
+        : `Key: ${p.key} · Kind: project · Milestones: ${pc(s.chapterProgress.ratio)} · Tickets: ${s.ticketProgress.done}/${s.ticketProgress.total} done\n`,
+    )
+    if (p.description) out.push(`${p.description}\n`)
+    for (const c of p.chapters.slice().sort((x, y) => x.order - y.order)) {
+      out.push(`## ${c.order + 1}. ${c.title}  _(${c.status.replace("_", " ")}, ${pc(this.chapterProgress(c).ratio)})_\n`)
+      if (c.summary) out.push(`${c.summary}\n`)
+      for (const x of c.sections) out.push(`- [${x.done ? "x" : " "}] ${x.title}`)
+      if (c.sections.length) out.push("")
+      if (c.resources.length) out.push("Resources:", ...c.resources.map((r) => (r.url ? `- [${r.title}](${r.url})` : `- ${r.title}`)), "")
+      const ct = ts.filter((t) => t.chapterId === c.id)
+      if (ct.length) out.push("Tickets:", ...ct.map((t) => `- ${t.key} [${col(t.status)}] ${t.title}`), "")
+      if (c.notes) out.push(`Notes:\n\n${c.notes}\n`)
+    }
+    const loose = ts.filter((t) => !t.chapterId)
+    if (loose.length) out.push("## Other tickets\n", ...loose.map((t) => `- ${t.key} [${col(t.status)}] ${t.title}`), "")
+    const apps = this.db.apps.filter((x) => x.planId === p.id)
+    if (apps.length) out.push("## Saved micro apps\n", ...apps.map((x) => `- ${x.title} (${x.format}, v${x.versions.length}) — id ${x.id}`), "")
+    if (p.source) {
+      const lang = p.source.format === "markdown" ? "markdown" : p.source.format === "outline" ? "" : "json"
+      out.push(`---\n\n## Original plan (${p.source.format}, imported ${p.source.importedAt.slice(0, 10)})\n`, "````" + lang + "\n" + p.source.text + "\n````")
+    }
+    return out.join("\n")
+  }
+
   call(name: string, a: Args): ToolResult {
     try {
       const ok = (text: string, sc?: unknown): ToolResult => ({ content: [{ type: "text", text }], structuredContent: sc as Record<string, unknown> })
       switch (name) {
+        case "export":
+          if (str(a, "format") && str(a, "format") !== "markdown") throw new UserError("The preview exports markdown only.")
+          return ok(this.exportMarkdown(str(a, "plan") ?? ""))
         case "ui_view":
         case "open":
           return ok("Loaded.", this.view(a))

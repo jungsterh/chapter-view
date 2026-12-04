@@ -429,19 +429,23 @@ pub fn describe(view: &View) -> String {
 pub fn export_plan_markdown(db: &Database, plan_ref: &str, include_original: bool) -> Result<String> {
     let plan = &db.plans[find_plan(db, plan_ref)?];
     let s = summarize_plan(db, plan);
-    let tickets: Vec<&Ticket> = db.tickets.iter().filter(|t| t.plan_id == plan.id).collect();
+    // Same as the view: study plans have no tickets (old hidden ones stay out), project plans no time log.
+    let study = plan.kind == PlanKind::Study;
+    let tickets: Vec<&Ticket> = if study { vec![] } else { db.tickets.iter().filter(|t| t.plan_id == plan.id).collect() };
     let col_name = |id: &str| plan.columns.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_else(|| id.to_string());
     let mut out: Vec<String> = vec![];
     out.push(format!("# {}\n", plan.title));
-    out.push(format!(
-        "Key: {} · Kind: {} · Chapters: {} · Tickets: {}/{} done · Time: {} min\n",
-        plan.key,
-        if plan.kind == PlanKind::Study { "study" } else { "project" },
-        s.chapter_progress.pct(),
-        s.ticket_progress.done,
-        s.ticket_progress.total,
-        s.minutes
-    ));
+    out.push(if study {
+        format!("Key: {} · Kind: study · Chapters: {} · Time: {} min\n", plan.key, s.chapter_progress.pct(), s.minutes)
+    } else {
+        format!(
+            "Key: {} · Kind: project · Milestones: {} · Tickets: {}/{} done\n",
+            plan.key,
+            s.chapter_progress.pct(),
+            s.ticket_progress.done,
+            s.ticket_progress.total
+        )
+    });
     if !plan.description.is_empty() {
         out.push(format!("{}\n", plan.description));
     }

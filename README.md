@@ -5,6 +5,7 @@ An **MCP App** that keeps your study plans and project plans, their chapter layo
 - **Open straight to your plan.** The app opens the plan you work on, with one row of tabs. With no plan named and two or more plans, it shows a short plan list.
 - **Screens that fit the plan.** A **study plan** has Chapters (sections to tick, notes, study time), Apps, Original and a Time Log. A **project plan** has a Board, Milestones, Apps and Original. Only project plans have tickets.
 - **Do not lose useful micro apps.** When the assistant makes a quiz, a calculator, a diagram or a cheat sheet, it saves it to the plan's **Apps** tab, under its chapter. Each change is a new version.
+- **Take a plan to your project folder.** The **Export Markdown** button on each plan downloads it as a `.md` file: chapters or milestones with their ticks, tickets, notes and the original plan.
 - **Go back to the original plan.** The plan text you started with is kept unchanged, next to the live chapter layout.
 - **Move work on a board.** In a project plan, milestone sections can become tickets. Drag a ticket to Done and its section is ticked (and the other way round).
 

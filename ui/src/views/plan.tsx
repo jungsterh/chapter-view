@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ChevronDownIcon, ClockIcon, ExternalLinkIcon, KanbanSquareIcon, MessageSquareIcon, PlusIcon, SparklesIcon, TicketIcon } from "lucide-react"
+import { ChevronDownIcon, ClockIcon, DownloadIcon, ExternalLinkIcon, KanbanSquareIcon, MessageSquareIcon, PlusIcon, SparklesIcon, TicketIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { ChapterNumber, FORMAT_ICON, KeyBadge, PriorityDot, TypeIcon } from "@/components/cv"
 import { cn } from "@/lib/utils"
+import { downloadPlanMarkdown } from "@/backup"
 import { useBridge } from "@/bridge"
 import { dateTime, minutes, pct, statusLabel } from "@/format"
 import { renderMarkdown } from "@/markdown"
@@ -62,10 +63,15 @@ export function PlanScreen({ v }: { v: PlanDetailView }) {
           ))}
         </div>
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-          <h1 className="min-w-0 flex-1 text-xl font-semibold tracking-tight break-words">{p.title}</h1>
-          <Button size="sm" variant="outline" onClick={() => void b.ask(`Look at my chapter-view plan ${p.key} "${p.title}" and tell me what to do next.`)}>
-            <SparklesIcon aria-hidden="true" /> Ask for Next Step
-          </Button>
+          <h1 className="min-w-60 flex-1 text-xl font-semibold tracking-tight break-words">{p.title}</h1>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="ghost" title="Download this plan as a .md file, for example for a project folder" onClick={() => void downloadPlanMarkdown(b, p)}>
+              <DownloadIcon aria-hidden="true" /> Export Markdown
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void b.ask(`Look at my chapter-view plan ${p.key} "${p.title}" and tell me what to do next.`)}>
+              <SparklesIcon aria-hidden="true" /> Ask for Next Step
+            </Button>
+          </div>
         </div>
         {p.description && <p className="text-muted-foreground max-w-prose text-sm text-pretty">{p.description}</p>}
         <p className="text-muted-foreground text-xs tabular-nums">
