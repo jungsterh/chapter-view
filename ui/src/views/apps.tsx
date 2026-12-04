@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ArrowLeftIcon, LayersIcon, PinIcon, PinOffIcon, SearchIcon, SparklesIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -19,6 +19,8 @@ function matches(a: MicroAppSummary, q: string) {
 export function AppsTab({ v, chapterWord }: { v: PlanDetailView; chapterWord: string }) {
   const b = useBridge()
   const [query, setQuery] = useState(v.query ?? "")
+  // Claude can open this tab again with another search while it is open.
+  useEffect(() => setQuery(v.query ?? ""), [v.query])
   const shown = useMemo(() => v.apps.filter((a) => matches(a, query)), [v.apps, query])
   const groups = useMemo(() => {
     const out = v.chapters
@@ -51,7 +53,7 @@ export function AppsTab({ v, chapterWord }: { v: PlanDetailView; chapterWord: st
 
   return (
     <div className="flex flex-col gap-5">
-      {v.apps.length > 4 && <SearchBox value={query} onChange={setQuery} />}
+      {(v.apps.length > 4 || query.trim() !== "") && <SearchBox value={query} onChange={setQuery} />}
       {groups.length === 0 && <p className="text-muted-foreground text-sm">No micro apps match “{query}”.</p>}
       {groups.map((g) => (
         <Section key={g.id} title={g.title}>

@@ -376,7 +376,14 @@ function showViewRequest(args: Record<string, unknown>): ViewRequest | string {
       if (!plan) return "Give plan (key, id or title) to show a plan."
       const tab = str("tab") as PlanTab | undefined
       if (tab && !(tab in TAB_LABEL)) return "tab must be chapters, milestones, board, apps, original or time."
-      return { view: "plan", plan, tab, chapter: str("chapter") ?? (typeof args.chapter === "number" ? String(args.chapter) : undefined) }
+      return {
+        view: "plan",
+        plan,
+        tab,
+        chapter: str("chapter") ?? (typeof args.chapter === "number" ? String(args.chapter) : undefined),
+        filter: str("filter"),
+        query: str("query"),
+      }
     }
     case "board":
       return { view: "plan", plan, tab: "board", filter: str("filter") }

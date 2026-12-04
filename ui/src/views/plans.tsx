@@ -15,7 +15,8 @@ const PROJECT_ASK = "Help me make a project plan with milestones, then save it w
 /** The short plan list. It replaces the old dashboard: title, type, progress and "up next". Nothing else. */
 export function PlansScreen({ v }: { v: PlansView }) {
   const b = useBridge()
-  const plans = v.plans.filter((p) => !p.archived)
+  // The server leaves out archived plans unless they were asked for (open_dashboard includeArchived).
+  const plans = v.plans
 
   return (
     <div className="flex flex-col gap-4">
@@ -82,6 +83,11 @@ function PlanRow({ p, onOpen }: { p: PlanSummary; onOpen: () => void }) {
           <Badge variant="outline" className="ml-1 shrink-0 capitalize">
             {p.kind}
           </Badge>
+          {p.archived && (
+            <Badge variant="secondary" className="shrink-0">
+              Archived
+            </Badge>
+          )}
         </span>
         <span className="flex min-w-0 items-center gap-2">
           <Progress value={Math.round(p.progress.ratio * 100)} className="h-1 max-w-40" aria-hidden="true" />

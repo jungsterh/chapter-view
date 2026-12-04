@@ -268,6 +268,8 @@ pub struct ViewRequest {
     pub filter: Option<String>,
     pub query: Option<String>,
     pub format: Option<MicroAppFormat>,
+    /// Micro apps with this tag (older `show_library` tool).
+    pub tag: Option<String>,
     pub app: Option<String>,
     pub version: Option<u32>,
 }
@@ -294,7 +296,7 @@ pub fn resolve(db: &Database, r: &ViewRequest, with_app_content: bool) -> Result
         }
         "plans" | "dashboard" => return Ok((plans_view(db, false), None)),
         "apps" | "library" if non_empty(&r.plan).is_none() => {
-            let f = LibraryFilter { plan: None, query: r.query.clone(), format: r.format, tag: None };
+            let f = LibraryFilter { plan: None, query: r.query.clone(), format: r.format, tag: r.tag.clone() };
             return Ok((library_view(db, &f), None));
         }
         "plan" => r.tab.as_deref().map(parse_tab).transpose()?,
