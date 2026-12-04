@@ -85,11 +85,13 @@ jobs:
         # Commits show the repo owner as author, so it is clear whose Claude made
         # them. These variables override the claude[bot] git user that the action sets.
         # They change git commits only: replies on the PR still come from claude[bot].
+        # The owner's GitHub noreply address keeps personal email out of this file,
+        # and in a fork the commits go to the fork's owner.
         env:
-          GIT_AUTHOR_NAME: Han S. Jung
-          GIT_AUTHOR_EMAIL: hanjung.pm@gmail.com
-          GIT_COMMITTER_NAME: Han S. Jung
-          GIT_COMMITTER_EMAIL: hanjung.pm@gmail.com
+          GIT_AUTHOR_NAME: ${{ github.repository_owner }}
+          GIT_AUTHOR_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
+          GIT_COMMITTER_NAME: ${{ github.repository_owner }}
+          GIT_COMMITTER_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: "chatgpt-codex-connector[bot]"
