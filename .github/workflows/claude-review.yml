@@ -82,6 +82,13 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - uses: anthropics/claude-code-action@v1
+        # Commits show the repo owner as author, so it is clear whose Claude made
+        # them. These variables override the claude[bot] git user that the action sets.
+        env:
+          GIT_AUTHOR_NAME: Han S. Jung
+          GIT_AUTHOR_EMAIL: hanjung.pm@gmail.com
+          GIT_COMMITTER_NAME: Han S. Jung
+          GIT_COMMITTER_EMAIL: hanjung.pm@gmail.com
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: "chatgpt-codex-connector[bot]"
