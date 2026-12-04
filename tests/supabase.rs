@@ -202,7 +202,8 @@ async fn register(http: &reqwest::Client, url: &str) -> String {
 async fn to_callback(http: &reqwest::Client, url: &str, client_id: &str, provider: &str) -> (String, String) {
     let mut form = request(client_id);
     form.push(("provider", provider.into()));
-    let r = http.post(format!("{url}/oauth/provider")).form(&form).send().await.unwrap();
+    // The button is a link (GET), not a form post: see provider_links_are_not_forms.
+    let r = http.get(format!("{url}/oauth/provider")).query(&form).send().await.unwrap();
     assert_eq!(r.status(), 303, "the button goes to Supabase");
     let cookie = r.headers()["set-cookie"].to_str().unwrap().to_string();
     assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax") && cookie.contains("Path=/oauth/callback"), "{cookie}");
@@ -218,6 +219,11 @@ async fn to_callback(http: &reqwest::Client, url: &str, client_id: &str, provide
 
 /// The whole sign-in with a provider. Returns the access token.
 async fn provider_sign_in(http: &reqwest::Client, url: &str, provider: &str) -> String {
+    provider_tokens(http, url, provider).await.1["access_token"].as_str().unwrap().to_string()
+}
+
+/// The whole sign-in with a provider. Returns (client_id, token response).
+async fn provider_tokens(http: &reqwest::Client, url: &str, provider: &str) -> (String, Value) {
     let cid = register(http, url).await;
     let (callback, cookie) = to_callback(http, url, &cid, provider).await;
     let r = http.get(&callback).header("cookie", &cookie).send().await.unwrap();
@@ -235,7 +241,8 @@ async fn provider_sign_in(http: &reqwest::Client, url: &str, provider: &str) -> 
         .json()
         .await
         .unwrap();
-    tok["access_token"].as_str().unwrap_or_else(|| panic!("{tok}")).to_string()
+    assert!(tok["access_token"].is_string(), "{tok}");
+    (cid, tok)
 }
 
 async fn tool(http: &reqwest::Client, url: &str, token: &str, name: &str, args: Value) -> Value {
@@ -281,8 +288,12 @@ async fn sign_up_with_a_provider_and_separate_data() {
     let page = http.get(format!("{url}/oauth/authorize")).query(&request(&cid)).send().await.unwrap();
     assert_eq!(page.status(), 200);
     let csp = page.headers()["content-security-policy"].to_str().unwrap().to_string();
-    assert!(csp.contains(&format!("form-action 'self' https://claude.ai {fake}")), "the buttons may lead to Supabase: {csp}");
+    assert!(csp.contains("form-action 'self' https://claude.ai;"), "{csp}");
     let html = page.text().await.unwrap();
+    // Chrome checks form-action on each redirect after a form post, and Supabase
+    // redirects on to the provider. So the buttons must be links, not a form.
+    assert!(html.contains("<a class=\"prov\" href=\"/oauth/provider?response_type=code&amp;client_id="), "{html}");
+    assert!(!html.contains("action=\"/oauth/provider\""), "{html}");
     for label in ["Continue with Google", "Continue with GitHub", "Continue with GitLab", "Continue with Discord"] {
         assert!(html.contains(label), "{label}");
     }
@@ -359,12 +370,49 @@ async fn callback_needs_the_same_browser() {
     // A provider that is not turned on.
     let mut form = request(&cid);
     form.push(("provider", "facebook".into()));
-    let r = http.post(format!("{url}/oauth/provider")).form(&form).send().await.unwrap();
+    let r = http.get(format!("{url}/oauth/provider")).query(&form).send().await.unwrap();
     assert_eq!(r.status(), 400);
     // A client that is not registered.
     let mut form = request("not-a-client");
     form.push(("provider", "github".into()));
-    assert_eq!(http.post(format!("{url}/oauth/provider")).form(&form).send().await.unwrap().status(), 400);
+    assert_eq!(http.get(format!("{url}/oauth/provider")).query(&form).send().await.unwrap().status(), 400);
+    // A very long state is refused, so a sign-in in progress keeps only a small request.
+    let mut form = request(&cid);
+    form.retain(|(k, _)| *k != "state");
+    form.push(("state", "s".repeat(5000)));
+    form.push(("provider", "github".into()));
+    let r = http.get(format!("{url}/oauth/provider")).query(&form).send().await.unwrap();
+    assert_eq!(r.status(), 400);
+    assert!(r.headers().get("set-cookie").is_none(), "no flow was started");
+}
+
+/// A provider account can refresh its token, and the server still answers
+/// after (the refresh once held the state lock and asked for it again).
+#[tokio::test(flavor = "multi_thread")]
+async fn provider_account_refresh() {
+    let fake = start_fake().await;
+    let dir = tempfile::tempdir().unwrap();
+    let s = start(&dir.path().join("data.json"), &fake, &[]);
+    let http = client();
+    let url = s.url.clone();
+    let (cid, tok) = provider_tokens(&http, &url, "github").await;
+    let refresh = |rt: String| {
+        let (http, url, cid) = (http.clone(), url.clone(), cid.clone());
+        async move {
+            let req =
+                http.post(format!("{url}/oauth/token")).form(&[("grant_type", "refresh_token"), ("refresh_token", rt.as_str()), ("client_id", cid.as_str())]);
+            tokio::time::timeout(Duration::from_secs(10), req.send()).await.expect("the server must answer").unwrap()
+        }
+    };
+    let r = refresh(tok["refresh_token"].as_str().unwrap().to_string()).await;
+    assert_eq!(r.status(), 200);
+    let new: Value = r.json().await.unwrap();
+    let found = tool(&http, &url, new["access_token"].as_str().unwrap(), "find", json!({})).await;
+    assert!(found.get("error").is_none() && found["result"]["isError"] != true, "the new access token works: {found}");
+    // The server still answers other sign-ins after the refresh.
+    let again = tokio::time::timeout(Duration::from_secs(10), provider_sign_in(&http, &url, "gitlab")).await.expect("no deadlock");
+    assert!(!again.is_empty());
+    assert_eq!(refresh(new["refresh_token"].as_str().unwrap().to_string()).await.status(), 200);
 }
 
 /// The number of accounts has a limit; people who have an account can still sign in.

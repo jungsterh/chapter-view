@@ -134,7 +134,7 @@ The server stops at start with a clear message when a value is missing or too sh
 
 #### Sign-in with Google, GitHub and others (Supabase)
 
-The sign-in page shows a **Continue with …** button for each provider. The button sends the person to [Supabase Auth](https://supabase.com/docs/guides/auth), which signs them in with the provider and sends them back. The server then finishes the sign-in (Supabase PKCE flow, on the server side), makes the account if it is new, and goes back to Claude. The server keeps only the Supabase user id, email and provider in `auth.json`. It keeps no Supabase token.
+The sign-in page shows a **Continue with …** button for each provider (a link, so that Chrome lets Supabase redirect on to the provider). The button sends the person to [Supabase Auth](https://supabase.com/docs/guides/auth), which signs them in with the provider and sends them back. The server then finishes the sign-in (Supabase PKCE flow, on the server side), makes the account if it is new, and goes back to Claude. The server keeps only the Supabase user id, email and provider in `auth.json`. It keeps no Supabase token.
 
 1. In Supabase, open **Authentication → Sign In / Providers**. Turn on the providers that you want, and give each one its client id and secret (each provider page in Supabase shows how to get them).
 2. Open **Authentication → URL Configuration**. Under **Redirect URLs**, add `https://<your-domain>/oauth/callback`.

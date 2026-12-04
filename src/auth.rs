@@ -70,6 +70,16 @@ const FLOW_COOKIE: &str = "cv_flow";
 /// at most 32 characters, and these are 39, so the two cannot be the same.
 const ACCOUNT_PREFIX: &str = "sb-";
 
+/// Whether a tenant name is a provider account: `sb-` and a full UUID. A
+/// password user named `sb-something` is not one (password names are at most 32).
+fn is_account_name(user: &str) -> bool {
+    user.len() == ACCOUNT_PREFIX.len() + 36 && user.strip_prefix(ACCOUNT_PREFIX).is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+}
+
+/// Most bytes of `state`, `scope` and `resource` that the server takes. A
+/// provider sign-in keeps the request in memory for some minutes, so it must be small.
+const MAX_PARAM: usize = 1024;
+
 /// The signed-in user of an MCP request, with their own data. The auth
 /// middleware puts it in the request extensions; tool calls read it there.
 #[derive(Clone)]
@@ -417,11 +427,16 @@ impl Auth {
     /// Whether `sub` may use the server now: a password user, the owner by
     /// email, or a provider account. A user taken out loses access at once.
     fn known_user(&self, sub: &str) -> bool {
+        self.known_user_in(&self.state.lock().unwrap(), sub)
+    }
+
+    /// `known_user` with the state already locked (inside `commit`): the lock is not reentrant.
+    fn known_user_in(&self, st: &AuthFile, sub: &str) -> bool {
         if self.users().any(|u| u == sub) {
             return true;
         }
         let Some(sb) = &self.cfg.supabase else { return false };
-        (sub == self.owner && sb.owner_email.is_some()) || self.state.lock().unwrap().accounts.contains_key(sub)
+        (sub == self.owner && sb.owner_email.is_some()) || st.accounts.contains_key(sub)
     }
 
     /// The URL of the MCP endpoint, as the user enters it in Claude.
@@ -489,7 +504,7 @@ impl Auth {
         let users_dir = self.cfg.owner_data.parent().map(Path::to_path_buf).unwrap_or_default().join("users");
         let store = if user == self.owner {
             Store::open(&self.cfg.owner_data)?
-        } else if user.starts_with(ACCOUNT_PREFIX) {
+        } else if is_account_name(user) {
             // People who signed up themselves get a size limit.
             Store::open_limited(users_dir.join(format!("{user}.json")), self.cfg.supabase.as_ref().map(|s| s.max_bytes))?
         } else {
@@ -679,7 +694,7 @@ pub fn routes(auth: Shared) -> Router {
         .route("/.well-known/oauth-authorization-server", get(authorization_server))
         .route("/oauth/register", post(register))
         .route("/oauth/authorize", get(authorize_page).post(authorize_submit))
-        .route("/oauth/provider", post(provider_start))
+        .route("/oauth/provider", get(provider_start))
         .route("/oauth/callback", get(provider_callback))
         .route("/oauth/token", post(token));
     if prm_path != "/.well-known/oauth-protected-resource" {
@@ -816,12 +831,6 @@ fn origin_of(url: &str) -> Option<String> {
 /// may send the browser back to: Chrome applies `form-action` to the redirect
 /// after a form post, so that origin must be allowed too.
 fn page(status: StatusCode, body: String, return_to: Option<&str>) -> Response {
-    page_with(status, body, return_to, None)
-}
-
-/// `page`, and `also` is one more origin that a form may lead to (the Supabase
-/// project, which the provider buttons go to through a redirect).
-fn page_with(status: StatusCode, body: String, return_to: Option<&str>, also: Option<&str>) -> Response {
     let html = format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"color-scheme\" content=\"light dark\"><title>Sign in · chapter-view</title><style>\
 body{{font:16px/1.5 system-ui,-apple-system,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:Canvas;color:CanvasText}}\
@@ -829,7 +838,7 @@ main{{box-sizing:border-box;width:min(360px,calc(100vw - 32px));padding:24px;bor
 h1{{font-size:20px;margin:0 0 4px}}p{{margin:0 0 16px;opacity:.8;font-size:14px}}label{{display:block;font-size:14px;font-weight:600;margin:12px 0 4px}}\
 input{{box-sizing:border-box;width:100%;font:inherit;padding:10px 12px;border-radius:8px;border:1px solid color-mix(in srgb,CanvasText 25%,transparent);background:Field;color:FieldText}}\
 button{{margin-top:20px;width:100%;font:inherit;font-weight:600;padding:10px;border:0;border-radius:8px;background:#2563eb;color:#fff;cursor:pointer}}\
-.prov button{{margin-top:10px;background:transparent;color:CanvasText;border:1px solid color-mix(in srgb,CanvasText 30%,transparent)}}\
+.prov{{display:block;box-sizing:border-box;margin-top:10px;padding:10px;border-radius:8px;text-align:center;font-weight:600;text-decoration:none;color:CanvasText;border:1px solid color-mix(in srgb,CanvasText 30%,transparent)}}\
 details{{margin-top:20px;font-size:14px}}summary{{cursor:pointer}}.note{{margin-top:16px;font-size:13px}}\
 .err{{color:#dc2626;opacity:1;font-weight:600}}.host{{font-weight:600;opacity:1}}</style></head><body><main>{body}</main></body></html>"
     );
@@ -837,11 +846,10 @@ details{{margin-top:20px;font-size:14px}}summary{{cursor:pointer}}.note{{margin-
     let h = res.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert("x-frame-options", HeaderValue::from_static("DENY"));
-    let mut form_action = "'self'".to_string();
-    for o in [return_to, also].into_iter().flatten().filter_map(origin_of) {
-        form_action.push(' ');
-        form_action.push_str(&o);
-    }
+    let form_action = match return_to.and_then(origin_of) {
+        Some(o) => format!("'self' {o}"),
+        None => "'self'".into(),
+    };
     let csp = format!("default-src 'none'; style-src 'unsafe-inline'; form-action {form_action}; frame-ancestors 'none'; base-uri 'none'");
     h.insert(
         header::CONTENT_SECURITY_POLICY,
@@ -857,6 +865,9 @@ fn error_page(msg: &str) -> Response {
 
 /// Check the request. `Err` is the response to send (an error page, or a redirect with an error).
 fn check_authorize(a: &Auth, p: &AuthorizeParams) -> Result<(), Box<Response>> {
+    if [&p.state, &p.scope, &p.resource].into_iter().flatten().any(|v| v.len() > MAX_PARAM) {
+        return Err(Box::new(error_page("The sign-in request is too long.")));
+    }
     let Some(registered) = a.client(&p.client_id) else { return Err(Box::new(error_page("Unknown client. The app must register again."))) };
     if !redirect_allowed(&registered, &p.redirect_uri) {
         return Err(Box::new(error_page("The redirect address is not registered for this client.")));
@@ -918,6 +929,30 @@ fn hidden_fields(p: &AuthorizeParams) -> String {
     fields
 }
 
+/// The client's request as a URL query, for the provider links.
+fn request_query(p: &AuthorizeParams) -> String {
+    let mut q = String::new();
+    let mut add = |k: &str, v: &str| {
+        if !q.is_empty() {
+            q.push('&');
+        }
+        q.push_str(k);
+        q.push('=');
+        q.push_str(&enc(v));
+    };
+    add("response_type", &p.response_type);
+    add("client_id", &p.client_id);
+    add("redirect_uri", &p.redirect_uri);
+    add("code_challenge", &p.code_challenge);
+    add("code_challenge_method", &p.code_challenge_method);
+    for (k, v) in [("state", &p.state), ("scope", &p.scope), ("resource", &p.resource)] {
+        if let Some(v) = v {
+            add(k, v);
+        }
+    }
+    q
+}
+
 fn login_form(a: &Auth, p: &AuthorizeParams, error: Option<&str>) -> Response {
     let host = p.redirect_uri.split("://").nth(1).and_then(|r| r.split(['/', '?']).next()).unwrap_or("");
     let client = a.verify("client", &p.client_id).and_then(|c| c["name"].as_str().map(String::from)).unwrap_or_else(|| "An app".into());
@@ -940,10 +975,14 @@ fn login_form(a: &Auth, p: &AuthorizeParams, error: Option<&str>) -> Response {
     let Some(sb) = &a.cfg.supabase else {
         return page(status, format!("<h1>Sign in to chapter-view</h1>{intro}{password_form}"), Some(&p.redirect_uri));
     };
+    // Links, not a form: Chrome checks `form-action` on every redirect after a
+    // form post, and Supabase redirects on to the provider (Google, GitHub, …),
+    // which this page cannot list. A link starts a plain navigation.
+    let query = request_query(p);
     let buttons: String = sb
         .providers
         .iter()
-        .map(|pr| format!("<button type=\"submit\" name=\"provider\" value=\"{}\">Continue with {}</button>", esc(pr), esc(&provider_label(pr))))
+        .map(|pr| format!("<a class=\"prov\" href=\"/oauth/provider?{}&amp;provider={}\">Continue with {}</a>", esc(&query), enc(pr), esc(&provider_label(pr))))
         .collect();
     let passwords = if a.cfg.users.is_empty() {
         String::new()
@@ -952,14 +991,13 @@ fn login_form(a: &Auth, p: &AuthorizeParams, error: Option<&str>) -> Response {
         let open = if p.username.is_some() { " open" } else { "" };
         format!("<details{open}><summary>Sign in with a user name and password</summary>{password_form}</details>")
     };
-    page_with(
+    page(
         status,
         format!(
-            "<h1>Sign in to chapter-view</h1>{intro}<form class=\"prov\" method=\"post\" action=\"/oauth/provider\">{fields}{buttons}</form>{passwords}\
+            "<h1>Sign in to chapter-view</h1>{intro}{buttons}{passwords}\
 <p class=\"note\">New here? Continue with a provider. Your account is made the first time you sign in.</p>"
         ),
         Some(&p.redirect_uri),
-        Some(&sb.url),
     )
 }
 
@@ -1004,8 +1042,8 @@ fn send_code(a: &Auth, p: &AuthorizeParams, user: &str) -> Response {
     no_store(Redirect::to(&u).into_response())
 }
 
-/// A provider button: start the Supabase PKCE flow on the server side.
-async fn provider_start(State(a): State<Shared>, Form(p): Form<AuthorizeParams>) -> Response {
+/// A provider button (a link): start the Supabase PKCE flow on the server side.
+async fn provider_start(State(a): State<Shared>, Query(p): Query<AuthorizeParams>) -> Response {
     if let Err(r) = check_authorize(&a, &p) {
         return *r;
     }
@@ -1165,7 +1203,7 @@ async fn token(State(a): State<Shared>, headers: HeaderMap, body: axum::body::By
             let issued = a.commit(|st| {
                 let bad = Refused::Grant("The refresh token is not valid.");
                 let Some(e) = st.refresh.remove(&key).filter(|e| e.exp > now()) else { return Err(bad) };
-                if e.cid != cid || !a.known_user(&e.sub) {
+                if e.cid != cid || !a.known_user_in(st, &e.sub) {
                     return Err(bad);
                 }
                 Ok(a.new_tokens(st, &e.sub, &p.client_id))
@@ -1221,6 +1259,14 @@ mod tests {
         assert!(!is_loopback("http://localhost.evil.com/callback"));
         assert!(valid_redirect("http://127.0.0.1:9/cb"));
         assert!(!valid_redirect("http://example.com/cb"));
+    }
+
+    #[test]
+    fn account_names_need_a_full_uuid() {
+        assert!(is_account_name("sb-11111111-1111-4111-8111-111111111111"));
+        assert!(!is_account_name("sb-alice"), "a password user may be called sb-alice");
+        assert!(!is_account_name("sb-11111111-1111-4111-8111-11111111111x"));
+        assert!(!is_account_name("11111111-1111-4111-8111-111111111111"));
     }
 
     #[test]
