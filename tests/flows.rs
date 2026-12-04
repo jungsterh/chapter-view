@@ -139,6 +139,12 @@ fn micro_apps_and_board_config() {
     assert_eq!(lib["structuredContent"]["apps"][0]["pinned"], true);
     let lib = run(&store, "show_library", json!({ "tag": "TOOL" }));
     assert_eq!(lib["structuredContent"]["apps"][0]["title"], "Color picker", "legacy tag filter still searches all plans");
+    let lib = run(&store, "show_library", json!({ "plan": "WEB", "format": "svg" }));
+    assert_eq!(lib["structuredContent"]["apps"].as_array().unwrap().len(), 1);
+    let lib = run(&store, "show_library", json!({ "plan": "WEB", "format": "html" }));
+    assert!(lib["structuredContent"]["apps"].as_array().unwrap().is_empty(), "plan-scoped library keeps the format filter");
+    let lib = run(&store, "show_library", json!({ "plan": "WEB", "tag": "other" }));
+    assert!(lib["structuredContent"]["apps"].as_array().unwrap().is_empty());
     let lib = run(&store, "show_library", json!({ "query": "nothing-like-this" }));
     assert!(lib["structuredContent"]["apps"].as_array().unwrap().is_empty());
 

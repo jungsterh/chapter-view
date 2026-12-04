@@ -136,6 +136,9 @@ pub struct PlanOpen {
     pub chapter: Option<String>,
     pub filter: Option<String>,
     pub query: Option<String>,
+    /// Only micro apps of this format / with this tag (older `show_library` filters).
+    pub format: Option<MicroAppFormat>,
+    pub tag: Option<String>,
 }
 
 fn non_empty(s: &Option<String>) -> Option<String> {
@@ -164,6 +167,12 @@ pub fn plan_view(db: &Database, plan_ref: &str, o: &PlanOpen) -> Result<(View, O
     let tickets: Vec<&Ticket> = if study { vec![] } else { db.tickets.iter().filter(|t| t.plan_id == plan.id).collect() };
     let sessions: Vec<&StudySession> = if study { db.sessions.iter().filter(|s| s.plan_id == plan.id).collect() } else { vec![] };
     let apps: Vec<&MicroApp> = db.apps.iter().filter(|a| a.plan_id.as_deref() == Some(&plan.id)).collect();
+    let tag = non_empty(&o.tag);
+    let shown_apps: Vec<&MicroApp> = apps
+        .iter()
+        .copied()
+        .filter(|a| o.format.is_none_or(|f| a.format == f) && tag.as_ref().is_none_or(|t| a.tags.iter().any(|x| x.eq_ignore_ascii_case(t))))
+        .collect();
     let chapters = sorted_chapters(plan)
         .into_iter()
         .map(|c| {
@@ -186,7 +195,7 @@ pub fn plan_view(db: &Database, plan_ref: &str, o: &PlanOpen) -> Result<(View, O
         plan: PlanDetail { summary: summarize_plan(db, plan), source: plan.source.clone(), tags: plan.tags.clone(), columns: plan.columns.clone() },
         chapters,
         sessions: recent_sessions,
-        apps: apps_sorted(apps).into_iter().map(|a| summarize_app(db, a)).collect(),
+        apps: apps_sorted(shown_apps).into_iter().map(|a| summarize_app(db, a)).collect(),
         tickets,
         tab,
         focus_chapter_id,
@@ -322,7 +331,7 @@ pub fn resolve(db: &Database, r: &ViewRequest, with_app_content: bool) -> Result
             }
         },
     };
-    plan_view(db, &pid, &PlanOpen { tab, chapter: r.chapter.clone(), filter: r.filter.clone(), query: r.query.clone() })
+    plan_view(db, &pid, &PlanOpen { tab, chapter: r.chapter.clone(), filter: r.filter.clone(), query: r.query.clone(), format: r.format, tag: r.tag.clone() })
 }
 
 // ---------------------------------------------------------------- text for the model
